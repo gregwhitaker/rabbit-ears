@@ -26,16 +26,13 @@ test("each half of the channel knob turns one station in that direction, includi
   const channel = page.locator(".channel-window");
   await expect(channel).toHaveText("02");
   const {width, height} = (await dial.boundingBox())!;
-  const angle = () => dial.locator("span").evaluate(grip => {
-    const {a, b} = new DOMMatrixReadOnly(getComputedStyle(grip).transform);
-    return Math.atan2(b, a);
-  });
+  const angle = () => dial.locator(".dial-grip").evaluate(grip => parseFloat(getComputedStyle(grip).rotate));
   async function clickHalf(step: -1 | 1, expectedChannel: string) {
     const before = await angle();
-    await dial.click({position: {x: width / 2 + step * width / 4, y: height / 2}});
+    await dial.click({position: {x: step < 0 ? 2 : width - 2, y: height / 2}});
     await expect(channel).toHaveText(expectedChannel);
     const rotation = await angle() - before;
-    expect(Math.sign(Math.sin(rotation))).toBe(step);
+    expect(Math.sign(rotation)).toBe(step);
   }
 
   for (const previous of ["01", "00", "04"]) await clickHalf(-1, previous);

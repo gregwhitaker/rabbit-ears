@@ -1,23 +1,51 @@
-import {useEffect, useRef, type MouseEvent, type ReactNode} from "react";
+import {useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode} from "react";
 import {FolderOpen, Menu, Minus, Plus, Power, Volume2, VolumeX} from "lucide-react";
 import {stationNumber} from "./catalog";
 
 interface Props {
-  children: ReactNode; number: number; dialIndex: number; channelCount: number; on: boolean; muted: boolean; volume: number;
+  children: ReactNode; number: number; dialStep: number; on: boolean; muted: boolean; volume: number;
   tune: (step: number) => void; power: () => void; mute: () => void; setVolume: (n: number) => void;
   openFolder: () => void; menu: () => void; menuOpen: boolean;
 }
 
-export function Cabinet({children, number, dialIndex, channelCount, on, muted, volume, tune, power, mute, setVolume, openFolder, menu, menuOpen}: Props) {
+const notchDegrees = 27;
+
+export function Cabinet({children, number, dialStep, on, muted, volume, tune, power, mute, setVolume, openFolder, menu, menuOpen}: Props) {
   const dial = useRef<HTMLButtonElement>(null);
-  const angle = (dialIndex - 2) * 360 / channelCount - 39;
-  // A rotation matrix lets CSS animate the short arc when the channel list wraps.
-  const gripTransform = new DOMMatrix().rotate(angle).toString();
+  const grip = useRef<HTMLSpanElement>(null);
+  const targetAngle = useRef(0);
+
+  useLayoutEffect(() => {
+    const el = grip.current!;
+    const from = parseFloat(el.style.rotate) || 0;
+    let target = (number - 2) * notchDegrees - 39;
+    if (dialStep) {
+      const next = targetAngle.current + dialStep * notchDegrees;
+      // A quick reversal can put the next notch on the wrong side of the moving grip.
+      target = (next - from) * dialStep > 0 ? next : from + dialStep * notchDegrees;
+    }
+    targetAngle.current = target;
+    if (!dialStep || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      el.style.rotate = target + "deg";
+      return;
+    }
+
+    const started = performance.now();
+    let frame = requestAnimationFrame(draw);
+    function draw(now: number) {
+      const progress = Math.min(1, Math.max(0, now - started) / 120);
+      const easeOut = 1 - (1 - progress) ** 2;
+      el.style.rotate = from + (target - from) * easeOut + "deg";
+      if (progress < 1) frame = requestAnimationFrame(draw);
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [number, dialStep]);
 
   function clickDial(event: MouseEvent<HTMLButtonElement>) {
     const {left, width} = event.currentTarget.getBoundingClientRect();
     // Keyboard activation has no click position and advances the dial.
-    const leftHalf = event.detail > 0 && event.clientX < left + width / 2;
+    const hasPosition = event.detail > 0 || event.clientX !== 0 || event.clientY !== 0;
+    const leftHalf = hasPosition && event.clientX < left + width / 2;
     tune(leftHalf ? -1 : 1);
   }
 
@@ -42,12 +70,10 @@ export function Cabinet({children, number, dialIndex, channelCount, on, muted, v
         <div className="dial-section">
           <div className="dial-label">CHANNEL</div>
           <output className={"channel-window" + (on ? "" : " dark")}>{on ? stationNumber(number) : "– –"}</output>
-          <div className="dial-ring">
-            <button ref={dial} className="dial" onClick={clickDial} aria-label="Turn channel dial"
-              title="Click the left half for the previous channel or the right half for the next. Scroll to tune.">
-              <span style={{transform: gripTransform}}/>
-            </button>
-          </div>
+          <button ref={dial} className="dial-ring" onClick={clickDial} aria-label="Turn channel dial"
+            title="Click the left half for the previous channel or the right half for the next. Scroll to tune.">
+            <span className="dial" aria-hidden="true"><span className="dial-grip" ref={grip}/></span>
+          </button>
           <div className="rocker">
             <button aria-label="Previous channel" title="Previous channel" onClick={() => tune(-1)}><Minus/></button>
             <button aria-label="Next channel" title="Next channel" onClick={() => tune(1)}><Plus/></button>

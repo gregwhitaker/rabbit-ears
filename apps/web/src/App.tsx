@@ -30,11 +30,12 @@ export function App() {
   const {source} = lib;
   const youtube = useYouTubeStations(source.catalog);
   const catalog = useMemo(() => withWeatherStation(youtube.catalog), [youtube.catalog]);
-  const [selection, setSelection] = useState({library: catalog.id, id: preference("channel." + catalog.id)});
+  const [selection, setSelection] = useState({library: catalog.id, id: preference("channel." + catalog.id), dialStep: 0});
   const stationId = selection.library === catalog.id ? selection.id : preference("channel." + catalog.id);
   const station = catalog.stations.find(st => st.id === stationId) ?? catalog.stations[0];
   const guideOn = stationId === guideChannel.id;
   const channel = guideOn ? guideChannel : station;
+  const dialStep = selection.library === catalog.id && selection.id === channel.id ? selection.dialStep : 0;
   const weatherOn = channel.id === weatherStation.id;
   const dial = useMemo(() => [guideChannel, ...catalog.stations].sort((a, b) => a.number - b.number), [catalog.stations]);
   const dialIndex = dial.indexOf(channel);
@@ -120,15 +121,15 @@ export function App() {
     };
   }, [refresh]);
 
-  const select = useCallback((st: Channel) => {
-    setSelection({library: catalog.id, id: st.id});
+  const select = useCallback((st: Channel, dialStep = 0) => {
+    setSelection({library: catalog.id, id: st.id, dialStep});
     savePreference("channel." + catalog.id, st.id);
     flash();
     refresh();
   }, [catalog.id, flash, refresh]);
   const tune = useCallback((step: number) => {
     const target = dial[(dialIndex + step + dial.length) % dial.length];
-    select(target);
+    select(target, step);
     if (menuOpen) setMenuChannelId(target.id);
   }, [dial, dialIndex, menuOpen, select]);
   function power(value: boolean) {
@@ -234,7 +235,7 @@ export function App() {
         if (input.files) void lib.fromFiles(input.files);
         input.value = "";
       }}/>}
-    <Cabinet number={channel.number} dialIndex={dialIndex} channelCount={dial.length} on={on} muted={muted} volume={volume} tune={tune}
+    <Cabinet number={channel.number} dialStep={dialStep} on={on} muted={muted} volume={volume} tune={tune}
       power={() => power(!on)} mute={mute} setVolume={adjustVolume}
       openFolder={() => {setMenuChannelId(undefined); power(true); void lib.choose();}}
       menuOpen={on && menuOpen} menu={() => {lib.closeBrowser(); if (on && menuOpen) closeMenu(); else {power(true); setMenuChannelId(channel.id);}}}>
