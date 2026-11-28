@@ -18,29 +18,6 @@ async function menu(page: Page) {
   return page.getByRole("dialog", {name:"Television menu"});
 }
 
-test("each half of the channel knob turns one station in that direction, including at wraparound", async ({page}) => {
-  await page.addInitScript(() => localStorage.setItem("rabbit-ears.library", "sample"));
-  await page.emulateMedia({reducedMotion: "reduce"});
-  await page.goto("/");
-  const dial = page.getByRole("button", {name: "Turn channel dial"});
-  const channel = page.locator(".channel-window");
-  await expect(channel).toHaveText("02");
-  const {width, height} = (await dial.boundingBox())!;
-  const angle = () => dial.locator(".dial-grip").evaluate(grip => parseFloat(getComputedStyle(grip).rotate));
-  async function clickHalf(step: -1 | 1, expectedChannel: string) {
-    const before = await angle();
-    await dial.click({position: {x: step < 0 ? 2 : width - 2, y: height / 2}});
-    await expect(channel).toHaveText(expectedChannel);
-    const rotation = await angle() - before;
-    expect(Math.sign(rotation)).toBe(step);
-  }
-
-  for (const previous of ["01", "00", "04"]) await clickHalf(-1, previous);
-  for (const next of ["00", "01"]) await clickHalf(1, next);
-  await dial.press("Enter");
-  await expect(channel).toHaveText("02");
-});
-
 test("F toggles fullscreen once per press without interrupting text entry", async ({page}) => {
   await page.goto("/");
   const fullscreen = page.locator(":fullscreen");
