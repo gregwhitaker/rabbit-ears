@@ -4,21 +4,6 @@ A browser television for videos on your computer, YouTube channels, and playlist
 
 ![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)
 
-## Deploy to GitHub Pages
-
-On a first visit, the hosted TV tunes to **02 National Parks**. Tune up to **03 Space Archive** or **04 Cartoon Club**. Their videos, posters, and all 19 archival spots ship with the site. [Watch the example channels](https://gregwhitaker.github.io/rabbit-ears/).
-
-1. In the repository’s **Settings → Pages → Build and deployment**, select **GitHub Actions** as the source.
-2. Push to `main`, or run **Deploy to GitHub Pages** from the **Actions** tab. The workflow tests playback, publishes `apps/web/dist/`, and shows the site URL in the deployment summary.
-
-To preview the same build locally, run these commands from the repository root and open the printed URL.
-
-```sh
-npm ci
-npm run build:pages
-npm run preview -- --mode pages --base /rabbit-ears/
-```
-
 ## Run locally
 
 ```sh
@@ -42,7 +27,7 @@ Open **MENU → Add YouTube channel**, paste a channel link, an `@handle`, or a 
 
 The station plays recorded videos in playlist order through YouTube’s embedded player. It skips private, age-restricted, and non-embeddable videos, along with active and upcoming streams. Rabbit Ears checks for lineup changes daily while open and applies them at a program boundary. The player handles YouTube ads, and the cabinet’s volume and mute controls work on these stations.
 
-Enable **YouTube Data API v3** for your Google Cloud project and create a browser API key. Restrict it to that API and the website origins serving your TV. A browser key is visible to visitors. [Google’s setup guide](https://developers.google.com/youtube/data/getting-started)
+Enable **YouTube Data API v3** for your Google Cloud project and create a browser API key. Restrict it to that API and the websites serving your TV, such as `http://127.0.0.1:5173/*` for local use or `https://YOUR-ACCOUNT.github.io/*` for Pages. A browser key is visible to visitors. [Google’s setup guide](https://developers.google.com/youtube/data/getting-started)
 
 - **Local TV** — Enter the key in the import form the first time. It is saved in this browser on localhost. You can also set `VITE_YOUTUBE_API_KEY` in `apps/web/.env.local` and restart Vite.
 - **GitHub Pages** — Set the repository Actions **variable** `VITE_YOUTUBE_API_KEY` and rerun the Pages workflow. This configures imports for everyone visiting the site.

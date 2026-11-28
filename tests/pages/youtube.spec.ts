@@ -5,7 +5,7 @@ const playlist = "PL_series";
 const start = Date.UTC(2025, 5, 1, 20);
 const menu = (page: Page) => page.getByRole("button", {name: "Television menu", exact: true});
 
-async function youtubeFixture(page: Page) {
+async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "film002"]) {
   const lookups: string[] = [];
   await page.route("https://www.googleapis.com/youtube/v3/**", async route => {
     const url = new URL(route.request().url());
@@ -18,7 +18,7 @@ async function youtubeFixture(page: Page) {
     } else if (resource === "playlists") {
       items = query.get("id") === playlist ? [{snippet: {title: "Film Night"}}] : [];
     } else if (resource === "playlistItems") {
-      const ids = query.get("playlistId") === playlist ? ["film001", "film002"] : ["workshop001"];
+      const ids = query.get("playlistId") === playlist ? playlistVideos() : ["workshop001"];
       items = ids.map(videoId => ({contentDetails: {videoId}}));
     } else if (resource === "videos") {
       items = query.get("id")!.split(",").map(id => ({
@@ -123,6 +123,8 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   const bounds = await player.boundingBox();
   expect(bounds!.width).toBeGreaterThanOrEqual(200);
   expect(bounds!.height).toBeGreaterThanOrEqual(200);
+  const panel = await page.locator(".hardware").boundingBox();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(panel!.x);
   await page.setViewportSize({width: 1100, height: 800});
   await menu(page).click();
   await expect(player).toHaveCount(0);
@@ -180,10 +182,31 @@ test("a saved YouTube station keeps its number in a folder lineup and can tune w
   await page.getByRole("button", {name: "My video channels"}).click();
   await expect(page.locator("video")).toHaveAttribute("aria-label", "Evening film");
   await menu(page).click();
-  await page.getByLabel("Channel", {exact: true}).selectOption({label: "05 · Workshop TV"});
+  await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption({label: "05 · Workshop TV"});
   const player = page.locator(".youtube-player iframe");
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await page.reload();
   await expect(page.locator(".channel-window")).toHaveText("05");
   await expect(player).toHaveAttribute("data-video", "workshop001");
+});
+
+test("a daily playlist refresh picks up a new video at the next program boundary", async ({page}) => {
+  let videos = ["film001", "film002"];
+  await youtubeFixture(page, () => videos);
+  await page.clock.install({time: start});
+  await page.goto("./");
+  await add(page, "https://www.youtube.com/playlist?list=" + playlist);
+  const player = page.locator(".youtube-player iframe");
+  await expect(player).toHaveAttribute("data-video", "film001");
+  videos = ["newFilm"];
+  await page.clock.setSystemTime(start + 24 * 60 * 60_000 + 2000);
+  const lookup = page.waitForResponse(response => new URL(response.url()).searchParams.get("id") === "newFilm");
+  await page.reload();
+  await lookup;
+  await expect(player).toHaveAttribute("data-video", "film001");
+  const offset = Number(await player.getAttribute("data-start"));
+  await page.clock.fastForward(Math.ceil((600 - offset) * 1000) + 50);
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-video")));
+  await expect(player).toHaveAttribute("data-video", "newFilm");
+  await expect(page.locator(".channel-window")).toHaveText("05");
 });

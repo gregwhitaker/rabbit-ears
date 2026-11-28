@@ -23,6 +23,7 @@ interface Props {
 const airtime = new Intl.DateTimeFormat("en-US", {hour: "numeric", minute: "2-digit"});
 const weekday = new Intl.DateTimeFormat("en-US", {weekday: "long"});
 const clock = new Intl.DateTimeFormat("en-US", {hour: "numeric", minute: "2-digit", second: "2-digit"});
+const listingHoldMs = 8500;
 
 function GuideClock() {
   const [now, setNow] = useState(Date.now);
@@ -38,6 +39,7 @@ function GuideClock() {
 export function TvGuide({catalog, files, now, refresh, tune, connected, reconnect, muted, volume, scanlines, active}: Props) {
   const screen = useRef<HTMLElement>(null);
   const rows = useRef<HTMLDivElement>(null);
+  const touchHoldUntil = useRef(0);
   const [featuredId, setFeaturedId] = useState<string>();
   const listings = useMemo(() => catalog.stations.map(station => ({
     station, ...getGuideListing(station.timeline, now)
@@ -60,13 +62,13 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
     if (!active || catalog.stations.length < 2) return;
     const timer = setInterval(() => {
       const list = rows.current;
-      if (!list || document.hidden || list.matches(":hover, :focus-within") ||
+      if (!list || document.hidden || Date.now() < touchHoldUntil.current || list.matches(":hover, :active, :focus-within") ||
         window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const index = (featuredIndex + 1) % catalog.stations.length;
       setFeaturedId(catalog.stations[index].id);
       const row = list.children[index] as HTMLElement;
       list.scrollTo({top: row.offsetTop, behavior: index === 0 ? "instant" : "smooth"});
-    }, 8500);
+    }, listingHoldMs);
     return () => clearInterval(timer);
   }, [active, catalog.stations, featuredIndex]);
 
@@ -105,12 +107,13 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
     <div className="guide-band">
       <GuideClock/><span>Now Showing</span><span>Up Next</span>
     </div>
-    <div className="guide-listings" ref={rows}>
+    <div className="guide-listings" ref={rows} onTouchEnd={() => { touchHoldUntil.current = Date.now() + listingHoldMs; }}>
       {listings.map(({station, live, next, nextAtMs}) => {
         const number = stationNumber(station.number);
         const currentTitle = catalog.media[live.segment.mediaId].title;
         const nextTitle = catalog.media[next.segment.mediaId].title;
         const commercial = live.segment.kind === "commercial";
+        const encore = !commercial && live.segment.mediaId === next.segment.mediaId;
         const time = airtime.format(nextAtMs);
         return <button type="button" key={station.id}
           className={"guide-row" + (station.id === featured.station.id ? " featured" : "")}
@@ -119,9 +122,9 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
           onClick={() => tune(station)}
           aria-label={`Tune to channel ${number}, ${station.name}. Now showing ${commercial ? "commercial " : ""}${currentTitle}. ${nextTitle} ${next.sourceTimeMs > 0 ? "resumes" : "starts"} at ${time}.`}>
           <span className="guide-station"><b>{number}</b><span>{station.name}</span></span>
-          <span className="guide-slot"><strong>{currentTitle}</strong>{commercial && <small>Commercial break</small>}</span>
+          <span className="guide-slot guide-current"><strong>{currentTitle}</strong>{commercial && <small>Commercial break</small>}</span>
           <span className="guide-slot guide-next"><strong>{nextTitle}</strong>
-            <small>{next.sourceTimeMs > 0 ? "Resumes " : ""}<time dateTime={new Date(nextAtMs).toISOString()}>{time}</time></small></span>
+            <small>{next.sourceTimeMs > 0 ? "Resumes " : encore ? "Encore " : ""}<time dateTime={new Date(nextAtMs).toISOString()}>{time}</time></small></span>
         </button>;
       })}
     </div>

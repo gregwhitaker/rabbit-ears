@@ -54,6 +54,7 @@ function durationMs(value: string) {
 export async function fetchYouTubeGroup(input: string, key: string | undefined, signal: AbortSignal): Promise<YouTubeGroup> {
   const source = parseYouTubeSource(input);
   if (!key) throw new Error("YouTube imports need an API key. Set VITE_YOUTUBE_API_KEY for this installation.");
+  const headers = {"X-Goog-Api-Key": key};
   async function list<T>(resource: string, params: Record<string, string>): Promise<Page<T>> {
     const url = new URL("https://www.googleapis.com/youtube/v3/" + resource);
     url.search = new URLSearchParams(params).toString();
@@ -77,7 +78,6 @@ export async function fetchYouTubeGroup(input: string, key: string | undefined, 
     return response.json();
   }
 
-  const headers = {"X-Goog-Api-Key": key};
   let playlistId: string;
   let name: string;
   let canonicalUrl: string;
