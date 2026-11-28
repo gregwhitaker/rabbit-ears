@@ -3,6 +3,8 @@ import {getGuideListing} from "@rabbit-ears/schedule";
 import {stationNumber, type Catalog, type Station} from "./catalog";
 import type {LocalMedia} from "./folder";
 import {LiveScreen} from "./LiveScreen";
+import {weatherStation} from "./weatherStation";
+import {WeatherSymbol} from "./WeatherSymbol";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./guide.css";
 
@@ -166,7 +168,10 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
         <span>Channel {stationNumber(featured.station.number)}</span>
       </div>
       <div className="guide-preview">
-        {featured.station.youtube
+        {featured.station.id === weatherStation.id
+          ? <button className="weather-preview" aria-label="Watch Retro Weather" onClick={() => tune(featured.station)}>
+            <WeatherSymbol symbol="partly"/><strong>Local Forecast</strong></button>
+          : featured.station.youtube
           ? <button className="guide-testcard" onClick={() => tune(featured.station)}>Watch channel {stationNumber(featured.station.number)}</button>
           : <LiveScreen key={featured.station.id} station={featured.station} media={program} file={files.get(program.id)}
             sourceStartMs={featured.live.sourceStartMs} muted={muted} volume={volume} on connected={connected}

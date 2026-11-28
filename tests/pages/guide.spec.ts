@@ -10,8 +10,8 @@ test("channel 01 follows the live schedule and tunes a listing at its actual bro
   await previous.click();
   await expect(page.locator(".channel-window")).toHaveText("01");
   const channels = guide.getByRole("button", {name: /^Tune to channel /});
-  await expect(channels.locator(".guide-current strong")).toHaveText(["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny"]);
-  await expect(channels.locator(".guide-next strong")).toHaveText(["Yellowstone Morning Fog", "Apollo 15 Hammer-Feather Drop", "Caminandes: Gran Dillama"]);
+  await expect(channels.locator(".guide-current strong")).toHaveText(["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny", "Current Conditions"]);
+  await expect(channels.locator(".guide-next strong")).toHaveText(["Yellowstone Morning Fog", "Apollo 15 Hammer-Feather Drop", "Caminandes: Gran Dillama", "Hourly Forecast"]);
   await expect(guide.locator("video")).toBeVisible();
 
   await page.clock.fastForward(90_000);
@@ -35,8 +35,9 @@ test("channel 01 follows the live schedule and tunes a listing at its actual bro
   await expect(menu.getByRole("combobox", {name: "Channel", exact: true}).locator("option:checked")).toHaveText("01 · TV Guide");
   await expect(menu.getByLabel("Break interval")).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await page.route("https://api.open-meteo.com/**", route => route.abort());
   await previous.click();
-  await expect(page.locator(".channel-window")).toHaveText("04");
+  await expect(page.locator(".channel-window")).toHaveText("00");
   await next.click();
   await expect(guide).toBeVisible();
   await page.getByRole("button", {name: "POWER", exact: true}).click();
@@ -74,7 +75,7 @@ test("the listings crawl continuously through the wrap on a small screen and hol
   }
   expect(wrapped).toBe(true);
   expect(await band.boundingBox()).toEqual(bandAtStart);
-  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(3);
+  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(4);
   const space = guide.getByRole("button", {name: /^Tune to channel 03,/});
   await space.hover();
   const held = await position();
@@ -99,9 +100,12 @@ test("the listings crawl continuously through the wrap on a small screen and hol
   await expect(page.locator(".channel-window")).toHaveText("04");
   await expect(page.locator("video")).toHaveAttribute("aria-label", "Big Buck Bunny");
 
-  await page.getByRole("button", {name: "Next channel", exact: true}).click();
+  const next = page.getByRole("button", {name: "Next channel", exact: true});
+  await next.click(); // Channel 00 is between Cartoon Club and the guide.
+  await next.click();
+  await expect(guide).toBeVisible();
   await page.clock.runFor(64);
-  await page.clock.fastForward(14_000);
+  await page.clock.fastForward(20_500);
   const returningParks = grid.locator(".guide-repeat .guide-row").first();
   await expect(returningParks).toBeInViewport({ratio: 0.5});
   await returningParks.click();

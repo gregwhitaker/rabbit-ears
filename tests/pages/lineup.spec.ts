@@ -26,12 +26,12 @@ test("the Pages site plays the bundled channels and breaks under the repository 
     .toContain(new URL("commercials/", site).href);
   await expect.poll(playing).toBe(true);
 
-  await next.click(); // Wrap from Cartoon Club to the guide.
+  await page.keyboard.type("01");
   const guide = page.getByRole("region", {name: "TV Guide"});
   const listings = guide.getByRole("button", {name: /^Tune to channel /});
   const upcoming = ["yellowstone-morning-fog", "hammer-feather-drop", "caminandes-gran-dillama"];
   const originals = ["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny"];
-  await expect(listings).toHaveCount(3);
+  await expect(listings).toHaveCount(4);
   const starts = await listings.locator(".guide-next time").evaluateAll(times =>
     times.map(time => Date.parse(time.getAttribute("datetime")!)));
   for (const [index, name] of upcoming.entries()) {

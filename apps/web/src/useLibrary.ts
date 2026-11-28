@@ -36,15 +36,14 @@ export function useLibrary() {
   const [browsing, setBrowsing] = useState(false);
   const job = useRef<AbortController | null>(null);
   const following = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const writes = useRef(Promise.resolve());
 
   function begin() {
     job.current?.abort();
     const controller = new AbortController();
     job.current = controller;
-    setNotice("");
+    setError("");
     return controller;
   }
 
@@ -65,7 +64,7 @@ export function useLibrary() {
       try { await storeLibrary(record); }
       catch {
         try { await storeLibrary({catalog: stored, diskPath: record.diskPath}); }
-        catch { setNotice("Browser storage is unavailable. This lineup will last for this session."); }
+        catch { setError("Browser storage is unavailable. This lineup will last for this session."); }
       }
     });
   }
@@ -78,20 +77,16 @@ export function useLibrary() {
   async function openFolder(load: ReadFolder, automatic = false, restore = false) {
     const controller = begin();
     const {signal} = controller;
-    const quiet = automatic && restore;
-    setBusy(quiet ? "" : "Reading folder…");
-    const report = (error: unknown) => setNotice("Could not open this folder. " + (error instanceof Error ? error.message : "Choose it again."));
+    const report = (error: unknown) => setError("Could not open this folder. " + (error instanceof Error ? error.message : "Choose it again."));
     let initial: FolderSelection | undefined;
     try { initial = await load(signal); }
     catch (error) {
       if (signal.aborted) return;
       report(error);
-      setBusy("");
       if (!restore) return;
     }
     if (signal.aborted) return;
     if (!initial && !restore) {
-      setBusy("");
       await choose();
       return;
     }
@@ -113,9 +108,7 @@ export function useLibrary() {
         id = handleId = localFolderId(name) + "/" + crypto.randomUUID();
         previous = undefined;
       }
-      const result = await scanFolder(entries, previous?.catalog, signal, (n, total) => {
-        if (first && total && !quiet && !signal.aborted && !job.current) setBusy("Indexing videos · " + n + " / " + total);
-      }, selection.issues?.slice());
+      const result = await scanFolder(entries, previous?.catalog, signal, selection.issues?.slice());
       signal.throwIfAborted();
       const current = latest.current;
       const allChannelInterval = current.catalog.allChannelInterval;
@@ -127,18 +120,11 @@ export function useLibrary() {
           if (result.files.has(key)) result.files.set(key, source);
         }
       }
-      const waiting = !catalog.stations.length;
-      const display = waiting ? applyAllChannelInterval(samples.current, allChannelInterval) : catalog;
+      const display = catalog.stations.length ? catalog : applyAllChannelInterval(samples.current, allChannelInterval);
       commit({catalog: display, files: result.files, folderId: id, handle, diskPath, automatic, connected: true}, true, catalog);
-      if (first || current.catalog.id === "sample" || !current.connected) {
-        const count = catalog.issues.length;
-        if (waiting && first && !quiet) setNotice("Watching “" + name + "” for playable videos.");
-        else if (!waiting && count && first && !quiet) setNotice(count + (count === 1 ? " file needs" : " files need") + " attention. See Menu for details.");
-        else setNotice("");
-      }
+      if (!job.current) setError("");
     }
     await observeFolder(initial, load, signal, publish, report);
-    if (!signal.aborted && !job.current) setBusy("");
   }
 
   function fromHandle(handle: Directory, id = localFolderId(handle.name)) {
@@ -153,15 +139,15 @@ export function useLibrary() {
     }, automatic, restore);
   }
   async function choose() {
-    setNotice("");
+    setError("");
     if (localViewer) { setBrowsing(true); return; }
-    if (!picker) { setNotice("Open Rabbit Ears on this computer to read a folder."); return; }
+    if (!picker) { setError("Open Rabbit Ears on this computer to read a folder."); return; }
     try {
       const handle = await picker.call(window, {id: "rabbit-ears-library", mode: "read"});
       await fromHandle(handle);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setNotice("The browser could not open this folder. Open Rabbit Ears on this computer to choose it.");
+      setError("The browser could not open this folder. Open Rabbit Ears on this computer to choose it.");
     }
   }
   async function openVideoChannels(id: string | null, onStartup = false) {
@@ -203,7 +189,6 @@ export function useLibrary() {
   }
   async function useSamples() {
     const {signal} = begin();
-    setBusy("");
     await writes.current;
     const saved = await readLibrary("sample");
     if (!signal.aborted) {
@@ -246,6 +231,6 @@ export function useLibrary() {
     const catalog = applyAllChannelInterval(current.catalog, saveAllChannelInterval(interval));
     commit({...current, catalog});
   }
-  return {source, busy, notice, browsing, closeBrowser: () => setBrowsing(false), fromDisk, clearNotice: () => setNotice(""),
+  return {source, error, browsing, closeBrowser: () => setBrowsing(false), fromDisk,
     choose, reconnect, useSamples, changeBreaks, setIntervalForAll};
 }

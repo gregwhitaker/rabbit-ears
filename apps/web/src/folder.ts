@@ -55,16 +55,13 @@ function durationOf(source: LocalMedia, signal: AbortSignal): Promise<number> {
   });
 }
 
-export async function scanFolder(entries: FolderEntry[], previous: Catalog | undefined, signal: AbortSignal,
-  progress: (done: number, total: number) => void, issues: string[] = []) {
+export async function scanFolder(entries: FolderEntry[], previous: Catalog | undefined, signal: AbortSignal, issues: string[] = []) {
   const files = new Map<string, LocalMedia>();
   const cueFiles = new Map(entries.filter(e => isCuePath(e.path)).map(e => [e.path, e.source]));
   const videos = entries.filter(e => isVideoPath(e.path))
     .sort((a, b) => sortPath(a.path, b.path));
   const media: (Media | undefined)[] = new Array(videos.length);
   let cursor = 0;
-  let finished = 0;
-  progress(0, videos.length);
   async function scan() {
     while (cursor < videos.length) {
       signal.throwIfAborted();
@@ -97,7 +94,7 @@ export async function scanFolder(entries: FolderEntry[], previous: Catalog | und
       } catch {
         signal.throwIfAborted();
         issues.push(path + " — this browser could not read the video.");
-      } finally { progress(++finished, videos.length); }
+      }
     }
   }
   await Promise.all(Array.from({length: Math.min(3, videos.length)}, scan));

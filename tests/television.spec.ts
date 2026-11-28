@@ -106,7 +106,7 @@ test("the TV reads a folder in place and reopens it at the live position", async
     expect((await range.body()).length).toBe(16);
     const panel = await menu(page);
     const channel = panel.getByRole("combobox", {name:"Channel", exact:true});
-    await expect(channel.locator("option")).toHaveText(["01 · TV Guide", "02 · Feature", "03 · Series"]);
+    await expect(channel.locator("option")).toHaveText(["00 · Retro Weather", "01 · TV Guide", "02 · Feature", "03 · Series"]);
     await channel.selectOption({label:"01 · TV Guide"});
     const guide = page.getByRole("region", {name:"TV Guide"});
     const series = guide.getByRole("button", {name:/^Tune to channel 03, Series\./});
@@ -162,7 +162,7 @@ test("the TV reads a folder in place and reopens it at the live position", async
     await mkdir(join(dir, "Series", "Season 2"));
     await copyFile(join(clips, "demo/big-buck-bunny.mp4"), join(dir, "Series", "Season 2", "Episode 11.mp4"));
     await expect(rescanned.getByRole("combobox", {name:"Channel"}).locator("option"))
-      .toHaveText(["01 · TV Guide", "02 · Feature", "03 · Series", "04 · New channel"], {timeout: 12_000});
+      .toHaveText(["00 · Retro Weather", "01 · TV Guide", "02 · Feature", "03 · Series", "04 · New channel"], {timeout: 12_000});
     expect(await original.evaluate(v => v.isConnected && !v.paused && !v.dataset.reloaded)).toBe(true);
     expect(await original.evaluate(v => v.currentTime)).toBeGreaterThan(position);
     await rescanned.getByRole("combobox", {name:"Channel"}).selectOption({label:"03 · Series"});
@@ -213,6 +213,25 @@ test("canceling a folder choice preserves playback and foreign origins cannot op
   expect(forbidden.status()).toBe(403);
 });
 
+test("folder reads stay off the picture and folder errors appear in the menu", async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem("rabbit-ears.library", "sample"));
+  await page.goto("/");
+  await page.getByRole("button", {name:"Open folder", exact:true}).click();
+  const chooser = page.getByRole("dialog", {name:"Choose a folder"});
+  let toastsDuringRead: number | undefined;
+  await page.route("**/__rabbit_ears/library", async route => {
+    await expect(chooser).toBeHidden();
+    toastsDuringRead = await page.locator(".screen-notice").count();
+    await route.fulfill({status:403, json:{error:"Permission denied."}});
+  });
+  await chooser.getByRole("button", {name:"Use this folder"}).click();
+  const error = "Could not open this folder. Permission denied.";
+  await expect((await menu(page)).getByRole("alert")).toHaveText(error);
+  expect(toastsDuringRead).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(error, {exact:true})).toBeHidden();
+});
+
 test("a configured startup folder plays straight from disk in the production build", async ({page}) => {
   await page.goto("http://127.0.0.1:4176");
   const video = page.locator("video");
@@ -222,7 +241,7 @@ test("a configured startup folder plays straight from disk in the production bui
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const panel = await menu(page);
   await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option"))
-    .toHaveText(["01 · TV Guide", "02 · apollo-11", "03 · big-buck-bunny", "04 · caminandes-gran-dillama",
+    .toHaveText(["00 · Retro Weather", "01 · TV Guide", "02 · apollo-11", "03 · big-buck-bunny", "04 · caminandes-gran-dillama",
       "05 · grand-canyon", "06 · hammer-feather-drop", "07 · yellowstone-morning-fog"]);
   await panel.getByRole("combobox", {name:"Channel"}).selectOption({label:"05 · grand-canyon"});
   await menu(page);
@@ -359,7 +378,7 @@ test("an initially empty startup folder picks up its first video and later addit
     await copyFile(join(clips, "demo/grand-canyon.mp4"), first);
     await expect(page.locator("video")).toHaveAttribute("aria-label", "First broadcast", {timeout: 12_000});
     const panel = await menu(page);
-    await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option")).toHaveText(["01 · TV Guide", "02 · " + basename(dir)]);
+    await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option")).toHaveText(["00 · Retro Weather", "01 · TV Guide", "02 · " + basename(dir)]);
     await expect(panel.getByLabel("Break interval")).toHaveValue("300");
     await panel.getByLabel("Break interval").selectOption("900");
     await panel.getByRole("button", {name:"Apply to all channels", exact:true}).click();
@@ -368,7 +387,8 @@ test("an initially empty startup folder picks up its first video and later addit
     await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon", {timeout: 12_000});
     const fallback = await menu(page);
     await expect(fallback.getByLabel("Break interval")).toHaveValue("900");
-    await fallback.getByRole("button", {name:"Close menu"}).click();
+    await fallback.getByRole("button", {name:"Rescan folder"}).click();
+    await expect(page.locator(".screen-notice")).toHaveCount(0);
     await copyFile(join(clips, "demo/apollo-11.mp4"), join(dir, "Second broadcast.mp4"));
     await expect(page.locator("video")).toHaveAttribute("aria-label", "Second broadcast", {timeout: 12_000});
   } finally { await rm(dir, {recursive:true, force:true}); }

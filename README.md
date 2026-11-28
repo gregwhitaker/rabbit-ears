@@ -23,11 +23,23 @@ RABBIT_EARS_FOLDER="/path/to/videos" npm run dev
 
 A folder selected on the cabinet takes precedence over the startup folder. New channels appear automatically after files finish copying. Changes to an existing channel’s playlist take effect at its next program boundary, after any scheduled break.
 
+## Tune to Retro Weather
+
+Channel **00 · Retro Weather** is on every dial. Type **00**, turn down one channel from TV Guide, or select its listing. Allow location when you tune in to see current conditions, the next four hours, and a three-day outlook for your area. If location access is off or a position takes longer than ten seconds, the station airs Atlanta, Georgia. A later location fix switches the forecast to your area automatically. The station sends approximate coordinates to Open-Meteo and refreshes the forecast every 15 minutes while watching. To follow a particular city, search for a city or ZIP code in **MENU**. Choose **Use my location** there to return to the device forecast. [Weather data](https://open-meteo.com/) · [RetroCast inspiration](https://weather.com/retro/)
+
+Unmute the cabinet to hear Kevin MacLeod’s “Local Forecast - Slower” and “Airport Lounge” over the forecast. The electric piano, bass, and vibraphone play continuously across forecast screens. Both recordings are bundled with the station under CC BY 4.0. [Local Forecast - Slower](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300011) · [Airport Lounge](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100806) · [Music license](https://creativecommons.org/licenses/by/4.0/)
+
 ## Add a YouTube station
 
 Open **MENU → Add YouTube channel**, paste a channel link, an `@handle`, or a playlist link, and choose **Add to dial**. Rabbit Ears tunes to the new station and saves its number in this browser. You can reach it from both the sample and folder lineups. Pasting the same source again refreshes its station. To remove it, tune to it and choose **MENU → Remove from dial**.
 
 The station plays recorded videos in playlist order through YouTube’s embedded player. It skips private, age-restricted, and non-embeddable videos, along with active and upcoming streams. Rabbit Ears checks for lineup changes daily while open and applies them at a program boundary. The player handles YouTube ads, and the cabinet’s volume and mute controls work on these stations.
+
+YouTube stations open in **Fill screen**, which centers the picture and crops its edges to fill the glass. Under **MENU → Picture size**, **Fit entire video** shows the full frame. **Extra zoom** crops further for videos with black borders in the recording. The TV remembers this choice across YouTube stations.
+
+When a YouTube station is one dial step away, the TV prepares a silent player for either direction. Tune in and the current program starts at its live position beneath the static. The picture comes through as the snow fades over about five seconds.
+
+Click or tap the glass to clear any snow and use YouTube’s controls in the full player. Move the mouse off the glass or choose **Hide YouTube controls** to return to the broadcast view.
 
 Link-only imports work locally and on GitHub Pages. For handles and older channel names, Rabbit Ears sends the public channel path to rss2json to discover its channel ID. Playlist links and `/channel/UC…` links go directly to YouTube. The TV reads titles and runtimes by cuing the entries YouTube exposes in its embedded playlist. A large channel can take a little longer on its first import and may expose only part of its archive. [YouTube player reference](https://developers.google.com/youtube/iframe_api_reference) · [rss2json](https://rss2json.com/docs)
 

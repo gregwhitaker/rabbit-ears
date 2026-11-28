@@ -1,28 +1,38 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {X} from "lucide-react";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
 import {Cabinet} from "./Cabinet";
 import {FolderPicker} from "./FolderPicker";
 import {LiveScreen} from "./LiveScreen";
 import {YouTubeScreen} from "./YouTubeScreen";
+import {WeatherScreen} from "./WeatherScreen";
 import {TvMenu} from "./TvMenu";
 import {TvGuide} from "./TvGuide";
 import {useLibrary} from "./useLibrary";
 import {useYouTubeStations} from "./useYouTubeStations";
+import {parseYouTubePictureSize} from "./youtube";
 import {preference, savePreference} from "./storage";
 import {guideChannel, type Channel} from "./catalog";
+import {readWeatherPlace} from "./weather";
+import {weatherStation, withWeatherStation} from "./weatherStation";
 
 export function App() {
   const lib = useLibrary();
   const {source} = lib;
   const youtube = useYouTubeStations(source.catalog);
-  const {catalog} = youtube;
+  const catalog = useMemo(() => withWeatherStation(youtube.catalog), [youtube.catalog]);
   const [selection, setSelection] = useState({library: catalog.id, id: preference("channel." + catalog.id)});
   const stationId = selection.library === catalog.id ? selection.id : preference("channel." + catalog.id);
   const station = catalog.stations.find(st => st.id === stationId) ?? catalog.stations[0];
   const guideOn = stationId === guideChannel.id;
   const channel = guideOn ? guideChannel : station;
-  const dial = useMemo(() => [guideChannel, ...catalog.stations], [catalog.stations]);
+  const weatherOn = channel.id === weatherStation.id;
+  const dial = useMemo(() => [guideChannel, ...catalog.stations].sort((a, b) => a.number - b.number), [catalog.stations]);
+  const dialIndex = dial.indexOf(channel);
+  const previous = dial[(dialIndex + dial.length - 1) % dial.length];
+  const next = dial[(dialIndex + 1) % dial.length];
+  const youtubeStation = !guideOn && station.youtube ? station : undefined;
+  const youtubeNeighbor = catalog.stations.some(st => st.youtube && !st.youtube.unavailable &&
+    (st.id === previous.id || st.id === next.id));
   const [now, setNow] = useState(Date.now);
   const refresh = useCallback(() => setNow(Date.now()), []);
   const live = getOnAir(activeSchedule(station.timeline, now), now);
@@ -35,9 +45,11 @@ export function App() {
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.65;
   });
   const [scanlines, setScanlines] = useState(preference("scanlines") !== "off");
+  const [weatherPlace, setWeatherPlace] = useState(readWeatherPlace);
+  const [youtubePicture, setYouTubePicture] = useState(() => parseYouTubePictureSize(preference("youtubePicture")));
   const [menuOpen, setMenuOpen] = useState(false);
   const [showNumber, setShowNumber] = useState(false);
-  const [message, setMessage] = useState("");
+  const [controlError, setControlError] = useState("");
   const [full, setFull] = useState(false);
   const room = useRef<HTMLElement>(null);
   const numberTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -81,9 +93,8 @@ export function App() {
     refresh();
   }, [catalog.id, flash, refresh]);
   const tune = useCallback((step: number) => {
-    const index = dial.indexOf(channel);
-    select(dial[(index + step + dial.length) % dial.length]);
-  }, [dial, channel, select]);
+    select(dial[(dialIndex + step + dial.length) % dial.length]);
+  }, [dial, dialIndex, select]);
   function power(value: boolean) {
     setOn(value);
     savePreference("power", value ? "on" : "off");
@@ -100,13 +111,15 @@ export function App() {
     savePreference("muted", String(value === 0));
   }
   const fullscreen = useCallback(async () => {
+    setControlError("");
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (room.current?.requestFullscreen) await room.current.requestFullscreen();
-      else setMessage("Full screen is unavailable in this browser.");
-    } catch { setMessage("The browser could not enter full screen."); }
+      else setControlError("Full screen is unavailable in this browser.");
+    } catch { setControlError("The browser could not enter full screen."); }
   }, []);
   const closeMenu = useCallback(() => {
+    setControlError("");
     setMenuOpen(false);
     room.current?.querySelector<HTMLButtonElement>("[aria-label='Television menu']")?.focus();
   }, []);
@@ -119,7 +132,7 @@ export function App() {
       await youtube.remove(station.id);
       select(catalog.stations.find(st => st.id !== station.id)!);
       closeMenu();
-    } catch { setMessage("Could not remove this station from browser storage."); }
+    } catch { setControlError("Could not remove this station from browser storage."); }
   }
 
   useEffect(() => {
@@ -157,10 +170,7 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [lib.browsing, menuOpen, closeMenu, dial, select, tune, fullscreen, flash, mute]);
 
-  const notice = on && !lib.browsing && (lib.busy || lib.notice || message) && <div className="screen-notice" role="status">
-    <span>{lib.busy || lib.notice || message}</span>
-    {!lib.busy && <button aria-label="Dismiss message" onClick={() => {lib.clearNotice(); setMessage("");}}><X size={16}/></button>}
-  </div>;
+  const watching = on && !menuOpen && !lib.browsing;
   return <main ref={room} className="television-room" aria-label="Rabbit Ears television">
     <Cabinet number={channel.number} on={on} muted={muted} volume={volume} tune={tune}
       power={() => power(!on)} mute={mute} setVolume={adjustVolume}
@@ -172,25 +182,31 @@ export function App() {
         {guideOn && (on ? <TvGuide catalog={catalog} files={source.files} now={now} refresh={refresh} tune={select}
           connected={source.connected} reconnect={() => void lib.reconnect()} muted={muted} volume={volume}
           scanlines={scanlines} active={!menuOpen && !lib.browsing}/> : <div className="glass" data-testid="screen"/>)}
-        {!guideOn && (station.youtube ? (on && !menuOpen && !lib.browsing
-          ? <YouTubeScreen key={station.id} station={station} media={catalog.media} muted={muted} volume={volume}/>
-          : <div className="glass" data-testid="screen"/>)
+        {watching && (youtubeStation || youtubeNeighbor) && <YouTubeScreen station={youtubeStation} media={catalog.media}
+          muted={muted} volume={volume} scanlines={scanlines} pictureSize={youtubePicture}/>}
+        {weatherOn && (watching
+          ? <WeatherScreen savedPlace={weatherPlace} program={media} muted={muted} volume={volume} scanlines={scanlines}
+            showNumber={showNumber} chooseCity={() => setMenuOpen(true)}/>
+          : <div className="glass" data-testid="screen"/>)}
+        {!guideOn && !weatherOn && (youtubeStation ? (!watching && <div className="glass" data-testid="screen"/>)
         : <LiveScreen station={station} media={media} file={source.files.get(media.id)} sourceStartMs={live.sourceStartMs}
           muted={muted} volume={volume} on={on} connected={source.connected}
           scanlines={scanlines} showNumber={showNumber && !menuOpen && !lib.browsing} refresh={refresh} reconnect={() => void lib.reconnect()}/>)}
         {lib.browsing && <FolderPicker initialPath={source.diskPath} close={closeFolder} select={path => {
           closeFolder(); void lib.fromDisk(path);
         }}/>}
-        {menuOpen && <TvMenu station={guideOn ? undefined : station} dial={dial} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
-          addYouTube={youtube.add} removeYouTube={() => void removeYouTube()}
+        {menuOpen && <TvMenu station={guideOn ? undefined : station} program={media} dial={dial} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
+          errors={[lib.error, controlError]} addYouTube={youtube.add} removeYouTube={() => void removeYouTube()}
+          weatherPlace={weatherPlace} changeWeatherPlace={place => {
+            setWeatherPlace(place); savePreference("weather-place", JSON.stringify(place)); closeMenu();
+          }}
+          youtubePicture={youtubePicture} changeYouTubePicture={value => {setYouTubePicture(value); savePreference("youtubePicture", value);}}
           select={st => {select(st); closeMenu();}} changeBreaks={settings => {lib.changeBreaks(station.id, settings); refresh();}}
           setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
           changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}
           fullscreen={() => {closeMenu(); void fullscreen();}} samples={() => {closeMenu(); void lib.useSamples();}}
           openVideos={() => {closeMenu(); void lib.reconnect();}} />}
-        {(guideOn || !station.youtube) && notice}
       </div>
-      {!guideOn && station.youtube && notice}
     </Cabinet>
   </main>;
 }

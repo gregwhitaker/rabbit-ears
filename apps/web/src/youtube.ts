@@ -3,9 +3,14 @@ import {readEmbeddedPlaylist, type ImportProgress} from "./youtubePlaylist";
 
 type Source = {kind: "playlist" | "channel" | "handle" | "username" | "custom"; value: string};
 export type YouTubeGroup = StationGroup & {youtube: NonNullable<StationGroup["youtube"]>};
+export type YouTubePictureSize = "fill" | "fit" | "zoom";
 export class YouTubeLineupUnavailable extends Error {}
 const badLink = "Paste a YouTube channel link, @handle, or playlist link.";
 const idPattern = /^[\w-]+$/;
+
+export function parseYouTubePictureSize(value: string | null): YouTubePictureSize {
+  return value === "fit" || value === "zoom" ? value : "fill";
+}
 
 export function parseYouTubeSource(input: string): Source {
   const value = input.trim();
@@ -68,6 +73,17 @@ async function readPublicJson(url: URL, signal: AbortSignal) {
   return response.json();
 }
 
+function readEmbed(watchOrPlaylistUrl: string, signal: AbortSignal) {
+  const url = new URL("https://www.youtube.com/oembed");
+  url.search = new URLSearchParams({url: watchOrPlaylistUrl, format: "json", maxwidth: "1920", maxheight: "1080"}).toString();
+  return readPublicJson(url, signal);
+}
+
+export async function readYouTubeAspectRatio(videoId: string, signal: AbortSignal) {
+  const {width, height} = await readEmbed("https://www.youtube.com/watch?v=" + encodeURIComponent(videoId), signal);
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) return width / height;
+}
+
 async function publicPlaylist(source: Source, signal: AbortSignal) {
   if (source.kind === "playlist") return {id: source.value, url: "https://www.youtube.com/playlist?list=" + source.value};
   let channelId = source.value;
@@ -99,10 +115,7 @@ export async function fetchYouTubeGroup(input: string, key: string | undefined, 
     }
   }
   const playlist = await publicPlaylist(source, signal);
-  const embed = new URL("https://www.youtube.com/oembed");
-  embed.searchParams.set("url", "https://www.youtube.com/playlist?list=" + playlist.id);
-  embed.searchParams.set("format", "json");
-  const meta = await readPublicJson(embed, signal);
+  const meta = await readEmbed("https://www.youtube.com/playlist?list=" + playlist.id, signal);
   const name = source.kind === "playlist" ? meta.title : meta.author_name || meta.title;
   if (typeof name !== "string" || !name.trim()) throw new Error("YouTube could not identify this lineup.");
   const programs = await readEmbeddedPlaylist(playlist.id, signal, cached, progress);
