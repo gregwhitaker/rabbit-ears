@@ -4,7 +4,7 @@ A browser television for videos on your computer, YouTube channels, and playlist
 
 [Watch the live demo](https://gregwhitaker.github.io/rabbit-ears/)
 
-![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)
+[![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)](https://gregwhitaker.github.io/rabbit-ears/)
 
 ## Run locally
 
