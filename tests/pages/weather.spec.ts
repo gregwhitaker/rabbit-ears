@@ -27,7 +27,7 @@ const report = {
 };
 
 for (const width of [1280, 390]) {
-  test(`TV Guide and Retro Weather share the video channel info position at ${width}px`, async ({page}) => {
+  test(`TV Guide and Retro Weather match the video channel info overlay at ${width}px`, async ({page}) => {
     await page.setViewportSize({width, height: 800});
     await page.route(forecastURL, route => route.fulfill({json: report}));
     await page.clock.install({time: new Date("2025-06-01T20:00:00Z")});
@@ -37,11 +37,14 @@ for (const width of [1280, 390]) {
     const number = info.locator("strong");
     await expect(number).toHaveText("CH 02");
     const {x, y} = (await number.boundingBox())!;
+    const backgrounds = () => info.evaluate(el => [null, "::before", "::after"].map(layer => getComputedStyle(el, layer).background));
+    const videoBackgrounds = await backgrounds();
     const previous = page.getByRole("button", {name: "Previous channel", exact: true});
     for (const lines of [["CH 01", "TV Guide"], ["CH 00", "Retro Weather", "Current Conditions"]]) {
       await previous.click();
       await expect(info.locator("strong, span, small")).toHaveText(lines);
       expect(await number.boundingBox()).toMatchObject({x, y});
+      expect(await backgrounds()).toEqual(videoBackgrounds);
       await page.clock.fastForward(2300);
       await expect(info).toHaveCount(0);
       await page.keyboard.press("i");

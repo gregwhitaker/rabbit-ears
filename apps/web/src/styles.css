@@ -146,9 +146,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .station-id strong { font-size: clamp(1.1rem,3.8cqw,2.65rem); }
 .station-id span { margin-top: .22em; font-size: clamp(.78rem,2cqw,1.4rem); }
 .station-id small { margin-top: .13em; font-size: clamp(.7rem,1.55cqw,1.1rem); }
-/* Keep the readout legible over the guide and forecast lettering. */
-.crt-picture > .station-id { width: fit-content; }
-.crt-picture > .station-id::before { content: ""; position: absolute; inset: -.25em -.45em; z-index: -1; background: #101710f2; }
 .youtube-glass[aria-hidden="true"] { z-index: -1; pointer-events: none; }
 .youtube-view { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
 .youtube-tracking-filter { position: absolute; pointer-events: none; }
