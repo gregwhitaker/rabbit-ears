@@ -152,7 +152,7 @@ export function App() {
           setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
           changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}
           fullscreen={() => {closeMenu(); void fullscreen();}} samples={() => {closeMenu(); void lib.useSamples();}}
-          rescan={() => {closeMenu(); void lib.reconnect();}} />}
+          openVideos={() => {closeMenu(); void lib.reconnect();}} />}
         {on && !lib.browsing && (lib.busy || lib.notice || message) && <div className="screen-notice" role="status"><span>{lib.busy || lib.notice || message}</span>
           {!lib.busy && <button aria-label="Dismiss message" onClick={() => {lib.clearNotice(); setMessage("");}}><X size={16}/></button>}</div>}
       </div>

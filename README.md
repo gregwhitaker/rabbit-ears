@@ -46,7 +46,7 @@ A folder selected on the cabinet takes precedence over the startup folder. New c
 - **Automatic (20 min+)** is the default. Videos at least 20 minutes long get evenly spaced breaks in blocks of roughly 15 minutes. A 22-minute episode breaks at minute 11, and a 45-minute show breaks at minutes 15 and 30.
 - A cue file takes precedence over the channel’s interval for that video. To choose exact times, place `Feature.breaks.json` beside `Feature.mp4`. For example, `{"cuePointsMs":[720000]}` sets a single break at minute 12. An empty list (`{"cuePointsMs":[]}`) keeps that program’s commercials between airings.
 
-Turn the dial or use the arrow keys to tune. Type a channel number for direct tuning. **M** mutes, **I** shows the current program, and **F** toggles full screen.
+Turn the dial or use the arrow keys to tune. Type a channel number for direct tuning. Choose **MENU → Sample channels** to watch the examples and **MENU → My video channels** to return to your folder’s last channel. **M** mutes, **I** shows the current program, and **F** toggles full screen.
 
 Hiding or closing the TV stops playback. Returning to it tunes back to the current point in the broadcast.
 

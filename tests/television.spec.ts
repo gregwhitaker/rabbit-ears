@@ -188,9 +188,44 @@ test("a configured startup folder plays straight from disk in the production bui
   await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option"))
     .toHaveText(["02 · apollo-11", "03 · big-buck-bunny", "04 · grand-canyon"]);
   await panel.getByRole("combobox", {name:"Channel"}).selectOption({label:"04 · grand-canyon"});
+  await menu(page);
+  await panel.getByRole("button", {name:"Sample channels", exact:true}).click();
+  await expect(video).toHaveAttribute("aria-label", "Above the Grand Canyon");
+  await menu(page);
+  await panel.getByRole("button", {name:"My video channels", exact:true}).click();
+  await expect(video).toHaveAttribute("aria-label", "grand-canyon");
   await page.reload();
   await expect(video).toHaveAttribute("aria-label", "grand-canyon");
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc.includes("/__rabbit_ears/media/") && !v.paused)).toBe(true);
+});
+
+test("the menu returns from sample channels to the selected video folder after a reload", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("button", {name:"Open folder", exact:true}).click();
+  const chooser = page.getByRole("dialog", {name:"Choose a folder"});
+  const useFolder = chooser.getByRole("button", {name:"Use this folder"});
+  await expect(useFolder).toBeEnabled();
+  await chooser.getByLabel("Folder path").fill(join(clips, "demo"));
+  await useFolder.click();
+
+  const video = page.locator("video");
+  await expect(video).toHaveAttribute("aria-label", "apollo-11");
+  const panel = await menu(page);
+  const channel = panel.getByRole("combobox", {name:"Channel", exact:true});
+  await channel.selectOption({label:"03 · big-buck-bunny"});
+  await menu(page);
+  await panel.getByRole("button", {name:"Sample channels", exact:true}).click();
+  await expect(video).toHaveAttribute("aria-label", "Above the Grand Canyon");
+  await menu(page);
+  await channel.selectOption({label:"03 · Space Archive"});
+  await page.reload();
+  await expect(video).toHaveAttribute("aria-label", "The Eagle Has Landed");
+  await menu(page);
+  await panel.getByRole("button", {name:"My video channels", exact:true}).click();
+  await expect(video).toHaveAttribute("aria-label", "big-buck-bunny");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+    v.currentSrc.includes("/__rabbit_ears/media/") && !v.paused)).toBe(true);
+  await expect(chooser).toHaveCount(0);
 });
 
 test("the TV menu spaces breaks in a short disk video and remembers the interval per channel", async ({page}) => {

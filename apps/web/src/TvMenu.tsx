@@ -7,7 +7,7 @@ interface Props {
   station: Station; catalog: Catalog; now: number; scanlines: boolean; full: boolean; hasFolder: boolean;
   close: () => void; select: (station: Station) => void; changeBreaks: (settings: Partial<BreakSettings>) => void;
   setIntervalForAll: (interval: BreakInterval) => void;
-  changeScanlines: (value: boolean) => void; fullscreen: () => void; samples: () => void; rescan: () => void;
+  changeScanlines: (value: boolean) => void; fullscreen: () => void; samples: () => void; openVideos: () => void;
 }
 const modes: [BreakMode, string][] = [
   ["mixed", "Mixed decades"], [1970, "1970s"], [1980, "1980s"], [1990, "1990s"], ["off", "Off"]
@@ -20,7 +20,7 @@ function intervalLabel(interval: BreakInterval) {
 }
 
 export function TvMenu({station, catalog, now, scanlines, full, hasFolder, close, select, changeBreaks, setIntervalForAll,
-  changeScanlines, fullscreen, samples, rescan}: Props) {
+  changeScanlines, fullscreen, samples, openVideos}: Props) {
   const [credits, setCredits] = useState(false);
   const [appliedToAll, setAppliedToAll] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -69,7 +69,8 @@ export function TvMenu({station, catalog, now, scanlines, full, hasFolder, close
       <div className="menu-links">
         <button onClick={fullscreen}>{full ? "Leave full screen" : "Full screen"}</button>
         <button onClick={() => setCredits(true)}>Media credits</button>
-        {hasFolder && <><button onClick={rescan}>Rescan folder</button><button onClick={samples}>Sample channels</button></>}
+        <button onClick={openVideos}>{hasFolder ? "Rescan folder" : "My video channels"}</button>
+        {hasFolder && <button onClick={samples}>Sample channels</button>}
       </div>
       {catalog.issues.length > 0 && <details><summary>Files needing attention ({catalog.issues.length})</summary>
         <ul>{catalog.issues.map(issue => <li key={issue}>{issue}</li>)}</ul></details>}

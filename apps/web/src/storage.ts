@@ -39,6 +39,18 @@ export async function readLibrary(id: string): Promise<LibraryRecord | undefined
   } catch { return undefined; }
 }
 
+export async function readFolderIds(): Promise<string[]> {
+  try {
+    const db = await openDatabase();
+    return await new Promise((resolve, reject) => {
+      const read = db.transaction("libraries").objectStore("libraries").getAllKeys();
+      read.onsuccess = () => resolve(read.result.filter((id): id is string =>
+        typeof id === "string" && (id.startsWith("disk/") || id.startsWith("folder/"))));
+      read.onerror = () => reject(read.error);
+    });
+  } catch { return []; }
+}
+
 export async function storeLibrary(record: LibraryRecord) {
   const db = await openDatabase();
   return new Promise<void>((resolve, reject) => {

@@ -4,7 +4,7 @@ import {applyAllChannelInterval, buildCatalog, sampleCatalog, setBreakSettings, 
 import {localFolderId, scanFolder, walkDirectory, type LocalMedia} from "./folder";
 import {observeFolder, type FolderSelection, type ReadFolder} from "./observeFolder";
 import {readDiskLibrary} from "./disk";
-import {preference, readAllChannelInterval, readLibrary, saveAllChannelInterval, savePreference, storeLibrary,
+import {preference, readAllChannelInterval, readFolderIds, readLibrary, saveAllChannelInterval, savePreference, storeLibrary,
   type Directory, type LibraryRecord} from "./storage";
 
 interface Source extends LibraryRecord {
@@ -32,6 +32,7 @@ export function useLibrary() {
   }));
   const latest = useRef(source);
   const samples = useRef(source.catalog);
+  const videoFolder = useRef<{id: string; record: LibraryRecord} | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const job = useRef<AbortController | null>(null);
   const following = useRef<AbortController | null>(null);
@@ -48,25 +49,37 @@ export function useLibrary() {
   }
 
   function commit(next: Source, persist = true, stored = next.catalog) {
+    const id = next.automatic ? "default" : next.folderId ?? next.catalog.id;
+    const record: LibraryRecord = {catalog: stored};
+    if (stored.id !== "sample") {
+      record.diskPath = next.diskPath;
+      record.handle = next.handle;
+      videoFolder.current = {id, record};
+    }
     if (next.catalog.id === "sample") samples.current = next.catalog;
     latest.current = next;
     setSource(next);
     if (!persist) return;
-    savePreference("library", next.automatic ? "default" : next.folderId ?? next.catalog.id);
+    savePreference("library", id);
     writes.current = writes.current.then(async () => {
-      const record = {catalog: stored, diskPath: stored.id === "sample" ? undefined : next.diskPath};
-      try { await storeLibrary({...record, handle: stored.id === "sample" ? undefined : next.handle}); }
+      try { await storeLibrary(record); }
       catch {
-        try { await storeLibrary(record); }
+        try { await storeLibrary({catalog: stored, diskPath: record.diskPath}); }
         catch { setNotice("Browser storage is unavailable. This lineup will last for this session."); }
       }
     });
   }
 
+  async function savedFolder(id: string) {
+    const record = videoFolder.current?.record;
+    return record?.catalog.id === id ? record : readLibrary(id);
+  }
+
   async function openFolder(load: ReadFolder, automatic = false, restore = false) {
     const controller = begin();
     const {signal} = controller;
-    setBusy(automatic ? "" : "Reading folder…");
+    const quiet = automatic && restore;
+    setBusy(quiet ? "" : "Reading folder…");
     const report = (error: unknown) => setNotice("Could not open this folder. " + (error instanceof Error ? error.message : "Choose it again."));
     let initial: FolderSelection | undefined;
     try { initial = await load(signal); }
@@ -77,6 +90,11 @@ export function useLibrary() {
       if (!restore) return;
     }
     if (signal.aborted) return;
+    if (!initial && !restore) {
+      setBusy("");
+      await choose();
+      return;
+    }
     // An unsuccessful folder choice leaves the existing subscription in place.
     following.current?.abort();
     following.current = controller;
@@ -87,7 +105,7 @@ export function useLibrary() {
       let id = handleId ?? selection.id;
       await writes.current;
       const before = latest.current;
-      let previous: LibraryRecord | undefined = before.catalog.id === id ? before : await readLibrary(id);
+      let previous: LibraryRecord | undefined = before.catalog.id === id ? before : await savedFolder(id);
       if (!previous && diskPath && before.catalog.id.startsWith("folder/") && before.catalog.name === name) {
         previous = before;
       }
@@ -96,7 +114,7 @@ export function useLibrary() {
         previous = undefined;
       }
       const result = await scanFolder(entries, previous?.catalog, signal, (n, total) => {
-        if (first && total && !automatic && !signal.aborted && !job.current) setBusy("Indexing videos · " + n + " / " + total);
+        if (first && total && !quiet && !signal.aborted && !job.current) setBusy("Indexing videos · " + n + " / " + total);
       }, selection.issues?.slice());
       signal.throwIfAborted();
       const current = latest.current;
@@ -114,8 +132,8 @@ export function useLibrary() {
       commit({catalog: display, files: result.files, folderId: id, handle, diskPath, automatic, connected: true}, true, catalog);
       if (first || current.catalog.id === "sample" || !current.connected) {
         const count = catalog.issues.length;
-        if (waiting && first && !automatic) setNotice("Watching “" + name + "” for playable videos.");
-        else if (!waiting && count && first && !automatic) setNotice(count + (count === 1 ? " file needs" : " files need") + " attention. See Menu for details.");
+        if (waiting && first && !quiet) setNotice("Watching “" + name + "” for playable videos.");
+        else if (!waiting && count && first && !quiet) setNotice(count + (count === 1 ? " file needs" : " files need") + " attention. See Menu for details.");
         else setNotice("");
       }
     }
@@ -146,14 +164,42 @@ export function useLibrary() {
       setNotice("The browser could not open this folder. Open Rabbit Ears on this computer to choose it.");
     }
   }
+  async function openVideoChannels(id: string | null, onStartup = false) {
+    const {signal} = begin();
+    if (!id || id === "default" || (!localViewer && id.startsWith("disk/"))) {
+      if (localViewer) await fromDisk(undefined, true, onStartup);
+      else if (!onStartup) await choose();
+      return;
+    }
+    const record = await savedFolder(id);
+    if (signal.aborted) return;
+    if (onStartup && record?.catalog.stations.length) {
+      const catalog = applyAllChannelInterval(record.catalog, latest.current.catalog.allChannelInterval);
+      commit({...record, catalog, folderId: id, files: new Map(), connected: false}, false);
+    }
+    const path = record?.diskPath ?? (id.startsWith("disk/") ? id.slice(5) : undefined);
+    if (path && localViewer) { await fromDisk(path, false, onStartup); return; }
+    if (record?.handle) {
+      try {
+        const permission = onStartup ? await record.handle.queryPermission({mode: "read"})
+          : await record.handle.requestPermission({mode: "read"});
+        if (permission === "granted" && !signal.aborted) { await fromHandle(record.handle, id); return; }
+      } catch { /* The saved handle may need to be chosen again. */ }
+    }
+    if (!onStartup && !signal.aborted) await choose();
+  }
   async function reconnect() {
-    const {handle, folderId, diskPath, automatic} = latest.current;
-    if (diskPath) { await fromDisk(diskPath, automatic); return; }
-    if (!handle) { await choose(); return; }
-    try {
-      if (await handle.requestPermission({mode: "read"}) === "granted") { await fromHandle(handle, folderId); return; }
-    } catch { /* The handle may have been revoked. */ }
-    await choose();
+    const active = preference("library");
+    let id = videoFolder.current?.id ?? (active === "sample" ? preference("video-library") : active);
+    if (!id && active === "sample") {
+      // Older versions kept the folder records but lost the selection when switching to samples.
+      const {signal} = begin();
+      const folders = (await readFolderIds()).filter(key => localViewer || key.startsWith("folder/"));
+      if (signal.aborted) return;
+      if (folders.length > 1) { await choose(); return; }
+      id = folders[0] ?? null;
+    }
+    await openVideoChannels(id);
   }
   async function useSamples() {
     const {signal} = begin();
@@ -163,7 +209,9 @@ export function useLibrary() {
     if (!signal.aborted) {
       following.current?.abort();
       following.current = null;
-      commit({catalog: sampleCatalog(sampleStart(), saved?.catalog, latest.current.catalog.allChannelInterval), files: new Map(), connected: true});
+      if (videoFolder.current) savePreference("video-library", videoFolder.current.id);
+      const catalog = sampleCatalog(sampleStart(), saved?.catalog ?? samples.current, latest.current.catalog.allChannelInterval);
+      commit({catalog, files: new Map(), connected: true});
     }
   }
 
@@ -177,27 +225,7 @@ export function useLibrary() {
       if (saved && samples.current === initialSamples) {
         commit({catalog: sampleCatalog(sampleStart(), saved.catalog, latest.current.catalog.allChannelInterval), files: new Map(), connected: true}, false);
       }
-      if (!id || id === "default") {
-        if (localViewer) await fromDisk(undefined, true, true);
-        return;
-      }
-      if (id === "sample" || (!localViewer && id.startsWith("disk/"))) return;
-      const record = await readLibrary(id);
-      if (signal.aborted) return;
-      if (!record) {
-        if (id.startsWith("disk/")) await fromDisk(id.slice(5), false, true);
-        return;
-      }
-      if (record.catalog.stations.length) {
-        const catalog = applyAllChannelInterval(record.catalog, latest.current.catalog.allChannelInterval);
-        commit({...record, catalog, folderId: id, files: new Map(), connected: false}, false);
-      }
-      if (record.diskPath) { await fromDisk(record.diskPath, false, true); return; }
-      try {
-        if (record.handle && await record.handle.queryPermission({mode: "read"}) === "granted" && !signal.aborted) {
-          await fromHandle(record.handle, id);
-        }
-      } catch { /* Reconnect is available from the TV and the library. */ }
+      if (id !== "sample") await openVideoChannels(id, true);
     })();
     return () => { job.current?.abort(); following.current?.abort(); };
   }, []);

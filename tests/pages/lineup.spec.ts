@@ -27,3 +27,38 @@ test("the Pages site plays the bundled channels and breaks under the repository 
   await expect.poll(playing).toBe(true);
   expect(unexpectedRequests).toEqual([]);
 });
+
+test("the Pages menu reopens a saved video folder from an older sample session", async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showDirectoryPicker", {value: async () => {
+      sessionStorage.setItem("folder-picks", String(Number(sessionStorage.getItem("folder-picks")) + 1));
+      const root = await navigator.storage.getDirectory();
+      return root.getDirectoryHandle("My videos");
+    }});
+  });
+  await page.goto("./");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const folder = await root.getDirectoryHandle("My videos", {create:true});
+    const file = await folder.getFileHandle("Home movie.mp4", {create:true});
+    const writer = await file.createWritable();
+    await writer.write(await (await fetch("demo/apollo-11.mp4")).blob());
+    await writer.close();
+  });
+  const menu = page.getByRole("button", {name:"Television menu", exact:true});
+  const myVideos = page.getByRole("button", {name:"My video channels", exact:true});
+  const video = page.locator("video");
+  await menu.click();
+  await myVideos.click();
+  await expect(video).toHaveAttribute("aria-label", "Home movie");
+  await menu.click();
+  await page.getByRole("button", {name:"Sample channels", exact:true}).click();
+  await expect(video).toHaveAttribute("aria-label", "Above the Grand Canyon");
+  await page.evaluate(() => localStorage.removeItem("rabbit-ears.video-library"));
+  await page.reload();
+  await menu.click();
+  await myVideos.click();
+  await expect(video).toHaveAttribute("aria-label", "Home movie");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc.startsWith("blob:") && !v.paused)).toBe(true);
+  expect(await page.evaluate(() => sessionStorage.getItem("folder-picks"))).toBe("1");
+});
