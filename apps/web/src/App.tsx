@@ -18,6 +18,8 @@ import {weatherStation, withWeatherStation} from "./weatherStation";
 
 const pictureCollapseMs = 160;
 const powerEffectMs = 540;
+const rememberStationMs = 1000;
+const quickReturnMs = 15_000;
 const tubeTiming = {
   "--crt-collapse-time": pictureCollapseMs + "ms",
   "--crt-power-time": powerEffectMs + "ms"
@@ -39,8 +41,10 @@ export function App() {
   const previous = dial[(dialIndex + dial.length - 1) % dial.length];
   const next = dial[(dialIndex + 1) % dial.length];
   const youtubeStation = !guideOn && station.youtube ? station : undefined;
+  const tunedYouTubeId = youtubeStation?.id;
+  const [recentYouTubeId, setRecentYouTubeId] = useState<string>();
   const youtubeTuners = catalog.stations.filter(st => st.youtube && (st.id === channel.id ||
-    (!st.youtube.unavailable && (st.id === previous.id || st.id === next.id))));
+    (!st.youtube.unavailable && (st.id === previous.id || st.id === next.id || st.id === recentYouTubeId))));
   const [now, setNow] = useState(Date.now);
   const refresh = useCallback(() => setNow(Date.now()), []);
   const live = getOnAir(activeSchedule(station.timeline, now), now);
@@ -61,6 +65,7 @@ export function App() {
   const [menuChannelId, setMenuChannelId] = useState<string>();
   const menuChannel = menuChannelId === undefined ? undefined : dial.find(st => st.id === menuChannelId) ?? channel;
   const menuOpen = menuChannel !== undefined;
+  const watching = !menuOpen && !lib.browsing;
   const menuStation = menuChannel && catalog.stations.find(st => st.id === menuChannel.id);
   const menuLive = menuStation && getOnAir(activeSchedule(menuStation.timeline, now), now);
   const nextSegmentEnd = Math.min(guideOn ? Infinity : live.endsAtMs, menuLive?.endsAtMs ?? Infinity);
@@ -71,6 +76,13 @@ export function App() {
   const numberTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const digitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const digits = useRef("");
+
+  // Keep one recently watched station muted while the viewer clicks through the dial.
+  useEffect(() => {
+    if (!watching || !on) { setRecentYouTubeId(undefined); return; }
+    const timer = setTimeout(() => setRecentYouTubeId(tunedYouTubeId), tunedYouTubeId ? rememberStationMs : quickReturnMs);
+    return () => clearTimeout(timer);
+  }, [tunedYouTubeId, watching, on]);
 
   const flash = useCallback(() => {
     clearTimeout(numberTimer.current);
@@ -214,7 +226,6 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [lib.browsing, menuOpen, closeMenu, dial, select, tune, fullscreen, flash, mute]);
 
-  const watching = !menuOpen && !lib.browsing;
   const screenMuted = muted || !on;
   return <main ref={room} className="television-room" aria-label="Rabbit Ears television">
     {lib.fileInput && <input ref={lib.fileInput} type="file" webkitdirectory="" multiple hidden aria-label="Video folder"

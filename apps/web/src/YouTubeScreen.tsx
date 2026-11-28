@@ -17,6 +17,7 @@ interface Props {
   muted: boolean; volume: number; scanlines: boolean; pictureSize: YouTubePictureSize;
 }
 const receptionMs = 5000;
+const positionToleranceSeconds = 3;
 type Reception = {phase: "tuning"} | {phase: "receiving"; startedAt: number};
 
 export function YouTubeScreen({scanlines, ...props}: Props) {
@@ -77,10 +78,41 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let readyTimeout: ReturnType<typeof setTimeout> | undefined;
     let receptionTimer: ReturnType<typeof setTimeout> | undefined;
+    let positionTimer: ReturnType<typeof setTimeout> | undefined;
     let loadFrame = 0;
     let waitingForPicture = true;
     let captionDefaultPending = false;
-    let end = 0;
+    let airing: ReturnType<typeof getOnAir> | undefined;
+    let checkPositionOnPlay = false;
+    function onAirNow() {
+      const now = Date.now();
+      return getOnAir(activeSchedule(latest.current.station.timeline, now), now);
+    }
+    function checkPosition(retries: number) {
+      const target = ready.current;
+      if (!checkPositionOnPlay || !target || !airing || target.getPlayerState() !== 1) return;
+      const item = latest.current.media[airing.segment.mediaId];
+      const videoId = new URL(target.getVideoUrl(), location.origin).searchParams.get("v");
+      const duration = target.getDuration();
+      const position = target.getCurrentTime();
+      // Wait for the requested program's metadata. Ads can report a different duration.
+      if (!item || videoId !== item.youtubeId || !(duration > 0) ||
+        Math.abs(duration - item.durationMs / 1000) > 2 || !Number.isFinite(position)) {
+        if (retries > 0) positionTimer = setTimeout(() => checkPosition(retries - 1), 500);
+        return;
+      }
+      checkPositionOnPlay = false;
+      const seconds = (Date.now() - airing.sourceStartMs) / 1000;
+      if (seconds >= 0 && seconds < duration && Math.abs(position - seconds) > positionToleranceSeconds) {
+        target.seekTo(seconds, true);
+      }
+    }
+    function queuePositionCheck() {
+      if (!checkPositionOnPlay) return;
+      clearTimeout(positionTimer);
+      // The iframe delivers playhead updates separately from the PLAYING event.
+      positionTimer = setTimeout(() => checkPosition(3), 350);
+    }
     function applyCaptionDefault() {
       const target = ready.current;
       if (captionDefaultPending && target?.getOptions("captions")?.includes("track")) {
@@ -107,6 +139,8 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
       clearTimeout(readyTimeout);
       clearTimeout(receptionTimer);
       cancelAnimationFrame(loadFrame);
+      clearTimeout(positionTimer);
+      checkPositionOnPlay = false;
       loadFrame = 0;
       ready.current = undefined;
       player?.destroy();
@@ -115,13 +149,13 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
     }
     function loadCurrentProgram() {
       loadFrame = 0;
-      const {station, selected, media, muted, volume} = latest.current;
+      const {selected, media, muted, volume} = latest.current;
       const target = ready.current;
       if (!target || document.hidden) return;
-      const now = Date.now();
-      const live = getOnAir(activeSchedule(station.timeline, now), now);
-      const item = media[live.segment.mediaId];
-      end = live.endsAtMs;
+      clearTimeout(timer);
+      clearTimeout(positionTimer);
+      airing = onAirNow();
+      const item = media[airing.segment.mediaId];
       autoplayBlocked = false;
       setBlocked(false);
       if (!item?.youtubeId) {
@@ -141,12 +175,13 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
         receptionTimer = setTimeout(() => setBlocked(true), 10_000);
       }
       captionDefaultPending = import.meta.env.MODE === "pages";
-      target.loadVideoById({videoId: item.youtubeId, startSeconds: live.sourceTimeMs / 1000});
+      checkPositionOnPlay = true;
+      target.loadVideoById({videoId: item.youtubeId, startSeconds: airing.sourceTimeMs / 1000});
     }
     // Let the current program (and any YouTube ads) finish before loading the next slot.
     function next(action: () => void) {
       clearTimeout(timer);
-      timer = setTimeout(action, Math.max(0, end - Date.now() + 5));
+      if (airing) timer = setTimeout(action, Math.max(0, airing.endsAtMs - Date.now() + 5));
     }
     async function start() {
       if (starting || player || document.hidden) return;
@@ -181,11 +216,12 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
               loadFrame = requestAnimationFrame(loadCurrentProgram);
             },
             onApiChange() {
-              if (active()) applyCaptionDefault();
+              if (active()) { applyCaptionDefault(); queuePositionCheck(); }
             },
             onStateChange({data}) {
               if (!active() || loadFrame) return;
               if (data === 1) {
+                queuePositionCheck();
                 applyCaptionDefault();
                 autoplayBlocked = false;
                 setBlocked(false);
@@ -209,7 +245,7 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
               stop();
               setProblem("This video can’t play here. The next program will air on schedule.");
               retry.current = start;
-              if (end > 0) next(start);
+              next(start);
             }
           }
         });
@@ -228,18 +264,25 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
         if (!player && !starting) standbyTimer = setTimeout(start, 350);
       } else if (!target) {
         void start();
-      } else if (autoplayBlocked || target.getPlayerState() === 2) {
-        // Some browsers suspend covered video. Rejoin the clock if it actually paused.
-        beginTuning();
-        loadCurrentProgram();
-      } else {
-        // A healthy neighbor is already on air. Raising its glass and restoring
-        // the cabinet audio preserves the video, playhead and native control state.
-        setSound(target, muted, volume);
+      } else if (!loadFrame) {
+        const live = onAirNow();
+        const state = target.getPlayerState();
+        if (autoplayBlocked || (state !== 1 && state !== 3) ||
+          airing?.startsAtMs !== live.startsAtMs || airing.segment.mediaId !== live.segment.mediaId) {
+          beginTuning();
+          loadCurrentProgram();
+        } else {
+          setSound(target, muted, volume);
+          checkPositionOnPlay = true;
+          if (state === 1) queuePositionCheck();
+        }
       }
     }
     function visibility() { if (document.hidden) stop(); else select(); }
-    dismissInterference.current = clearInterference;
+    dismissInterference.current = () => {
+      checkPositionOnPlay = false;
+      clearInterference();
+    };
     selectStation.current = select;
     document.addEventListener("visibilitychange", visibility);
     document.addEventListener("freeze", stop);

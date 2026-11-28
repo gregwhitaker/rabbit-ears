@@ -9,7 +9,7 @@ const menu = (page: Page) => page.getByRole("button", {name: "Television menu", 
 const selectedPlayer = ".youtube-glass[aria-hidden='false'] .youtube-player iframe";
 const videoSizes: Record<string, [number, number]> = {workshop001: [1920, 1080], film001: [1440, 1080], film002: [720, 1280]};
 
-async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "film002"]) {
+async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "film002"], ignoresStartFor = "") {
   const lookups: string[] = [];
   // Also exercise the public path in builds with an optional site key.
   await page.route("https://www.googleapis.com/youtube/v3/**", route => route.fulfill({status: 403, json: {}}));
@@ -71,7 +71,7 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         this.cued = id; this.frame.title = id;
         if (id === "unavailable") this.events.onError({data: 150});
       }
-      getVideoUrl() { return "https://www.youtube.com/watch?v=" + this.cued; }
+      getVideoUrl() { return "https://www.youtube.com/watch?v=" + (this.frame.dataset.video ?? this.cued); }
       getPlayerState() { return this.state ?? (this.cued && this.cued !== "waiting" ? 5 : -1); }
       getOptions(module) { return module === "captions" && this.captionOptionsReady ? ["track"] : []; }
       setOption(module, option, value) {
@@ -82,9 +82,18 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         this.frame.dataset.state = String(value);
         this.events.onStateChange({data: value});
       }
-      getVideoData() { return {video_id: this.cued, title: this.cued, isLive: this.cued === "live"}; }
-      getDuration() { return 600; }
+      getVideoData() { return {video_id: this.frame.dataset.video ?? this.cued, title: this.cued, isLive: this.cued === "live"}; }
+      getDuration() {
+        const {video, loadedAt} = this.frame.dataset;
+        if (video === ${JSON.stringify(ignoresStartFor)} && Date.now() - Number(loadedAt) < 650) return 0;
+        return 600;
+      }
       getIframe() { return this.frame; }
+      getCurrentTime() { return (Date.now() - Number(this.frame.dataset.playingSince)) / 1000; }
+      seekTo(seconds) {
+        this.frame.dataset.playingSince = Date.now() - seconds * 1000;
+        this.frame.dataset.seek = seconds;
+      }
       destroy() {
         this.frame.remove();
         if (this.ids) return;
@@ -97,6 +106,10 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         if (this.ids) throw new Error("Discovery attempted playback");
         this.frame.dataset.video = videoId;
         this.frame.dataset.start = startSeconds;
+        this.frame.dataset.loadedAt = Date.now();
+        const actualStart = videoId === ${JSON.stringify(ignoresStartFor)} ? 0 : startSeconds;
+        this.frame.dataset.playingSince = Date.now() - actualStart * 1000;
+        delete this.frame.dataset.seek;
         this.frame.dataset.loads = String(Number(this.frame.dataset.loads ?? 0) + 1);
         this.frame.dataset.mutedAtLoad = this.frame.dataset.muted;
         const [w,h] = (${JSON.stringify(videoSizes)})[videoId] || [1920,1080];
@@ -351,6 +364,7 @@ test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through t
   await page.getByRole("button", {name: "Unmute", exact: true}).click();
   await page.keyboard.type("03");
   await expect(dial).toHaveText("03");
+  await page.clock.fastForward(16_000);
   await expect(all).toHaveCount(0);
 
   await forward.click();
@@ -386,6 +400,7 @@ test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through t
 
   await page.keyboard.type("01");
   await expect(dial).toHaveText("01");
+  await page.clock.fastForward(16_000);
   await expect(all).toHaveCount(0);
   await back.click();
   await expect(dial).toHaveText("00");
@@ -397,6 +412,83 @@ test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through t
   await expect(overlay).toHaveCount(0);
   await page.getByRole("button", {name: "POWER", exact: true}).click();
   await expect(all).toHaveCount(0);
+});
+
+async function watchCleetus(page: Page) {
+  await page.getByRole("button", {name: "Previous channel", exact: true}).click();
+  await page.getByRole("button", {name: /^Tune to channel 05, Cleetus/}).click();
+  await expect(page.locator(selectedPlayer)).toHaveAttribute("data-video", "cleetusLatest");
+}
+
+test("returning to Cleetus after several quick dial clicks keeps the playing picture", async ({page}) => {
+  await youtubeFixture(page);
+  await page.clock.install({time: start});
+  await page.goto("./");
+  await watchCleetus(page);
+  const current = page.locator(selectedPlayer);
+  await page.clock.fastForward(6000);
+  await current.evaluate(el => { el.dataset.original = "yes"; });
+  await page.getByRole("button", {name: "Unmute", exact: true}).click();
+  const back = page.getByRole("button", {name: "Previous channel", exact: true});
+  const forward = page.getByRole("button", {name: "Next channel", exact: true});
+  for (let i = 0; i < 3; i++) await back.click();
+  await expect(page.locator(".channel-window")).toHaveText("02");
+  await expect(page.locator("iframe[data-original='yes']")).toHaveAttribute("data-muted", "true");
+  for (let i = 0; i < 3; i++) await forward.click();
+  await expect(current).toHaveAttribute("data-original", "yes");
+  await expect(current).toHaveAttribute("data-loads", "1");
+  await expect(current).toHaveAttribute("data-muted", "false");
+  await expect(page.locator(".youtube-interference")).toHaveCount(0);
+});
+
+test("returning to Cleetus rejoins the broadcast when YouTube loses its position", async ({page}) => {
+  await youtubeFixture(page, undefined, "cleetusLatest");
+  await page.clock.install({time: start});
+  await page.goto("./");
+  const current = page.locator(selectedPlayer);
+  const dial = page.locator(".channel-window");
+  async function tune(number: string) {
+    await page.keyboard.type(number);
+    await expect(dial).toHaveText(number);
+  }
+  // Save the station's broadcast start from its first tune-in.
+  await watchCleetus(page);
+  const broadcastStart = await current.evaluate(el => Number(el.dataset.loadedAt) - Number(el.dataset.start) * 1000);
+  const distanceFromBroadcast = () => current.evaluate((el, startMs) => Math.abs(Number(el.dataset.playingSince) - startMs), broadcastStart);
+
+  await tune("02");
+  await page.clock.fastForward(60_000);
+  await expect(page.locator(".youtube-player iframe")).toHaveCount(0);
+  await tune("05");
+  await expect(current).toHaveAttribute("data-video", "cleetusLatest");
+  await expect.poll(distanceFromBroadcast).toBeLessThan(2000);
+  await expect(current).toHaveAttribute("data-loads", "1");
+
+  await tune("06");
+  await expect(current).toHaveAttribute("data-video", "smarterLatest");
+  await page.clock.fastForward(60_000);
+  await expect(current).not.toHaveAttribute("data-seek", /.+/);
+  // The covered iframe can report PLAYING even if its playhead has reset to zero.
+  const standby = page.locator("iframe[data-video='cleetusLatest']");
+  await standby.evaluate(el => { el.dataset.playingSince = String(Date.now()); });
+  await tune("05");
+  await expect.poll(distanceFromBroadcast).toBeLessThan(2000);
+  await expect(current).toHaveAttribute("data-loads", "1");
+});
+
+test("returning to a suspended neighbor joins the current airing after a program boundary", async ({page}) => {
+  await youtubeFixture(page);
+  await page.clock.install({time: start});
+  await page.goto("./");
+  const current = page.locator(selectedPlayer);
+  await watchCleetus(page);
+  const startSeconds = Number(await current.getAttribute("data-start"));
+  await page.keyboard.type("06");
+  await expect(current).toHaveAttribute("data-video", "smarterLatest");
+  await page.clock.fastForward((600 - startSeconds + 30) * 1000);
+  await page.keyboard.type("05");
+  await expect(current).toHaveAttribute("data-video", "cleetusSecond");
+  expect(Number(await current.getAttribute("data-start"))).toBeCloseTo(30, -1);
 });
 
 test("blue tracking interference moves across the playing picture and fades as the signal clears", async ({page}) => {

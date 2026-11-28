@@ -2,6 +2,8 @@ export interface Player {
   cueVideoById(id: string): void;
   getPlaylist(): string[] | undefined;
   getPlayerState(): number;
+  getCurrentTime(): number;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
   getOptions(module: "captions"): string[] | undefined;
   setOption(module: "captions", option: "track", value: Record<string, never>): void;
   getVideoUrl(): string;
