@@ -4,6 +4,8 @@ A browser television for videos on your computer, YouTube channels, and playlist
 
 [Watch the live demo](https://gregwhitaker.github.io/rabbit-ears/)
 
+A fresh GitHub Pages dial includes **05 · Cleetus McFarland** and **06 · SmarterEveryDay**. Each starts with three episodes and checks its YouTube channel for new uploads daily. If you already have YouTube stations saved, they keep their numbers.
+
 [![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)](https://gregwhitaker.github.io/rabbit-ears/)
 
 ## Run locally
@@ -57,7 +59,7 @@ Sites that already set `VITE_YOUTUBE_API_KEY` can still use the Data API to page
 
 Turn the dial or use the arrow keys to tune. Type a channel number for direct tuning. Choose **MENU → Sample channels** to watch the examples and **MENU → My video channels** to return to your folder’s last channel. **M** mutes, **I** shows the current program, and **F** toggles full screen.
 
-Tune to **01 · TV Guide** for live listings. Each sample station alternates between two shows. The **Now Showing** and **Up Next** listings scroll continuously beneath the preview, looping from the last channel back to the first. During commercials, the listing shows when the program starts or resumes. Move the pointer over a row to pause the scroll briefly. Click or tap to tune in, or use **↑ / ↓** to hold a station and **Enter** to watch. **Escape** resumes scrolling after a keyboard selection. The guide stays still when your device has reduced motion enabled.
+Tune to **01 · TV Guide** for live listings. Each of the three bundled video stations alternates between two shows. The **Now Showing** and **Up Next** listings scroll continuously beneath the preview, looping from the last channel back to the first. During commercials, the listing shows when the program starts or resumes. Move the pointer over a row to pause the scroll briefly. Click or tap to tune in, or use **↑ / ↓** to hold a station and **Enter** to watch. **Escape** resumes scrolling after a keyboard selection. The guide stays still when your device has reduced motion enabled.
 
 Hiding or closing the TV stops playback. Returning to it tunes back to the current point in the broadcast.
 

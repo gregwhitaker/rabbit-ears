@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from "react";
+import {Plus} from "lucide-react";
 import type {Station} from "./catalog";
 import type {ImportProgress} from "./youtubePlaylist";
 
@@ -38,13 +39,14 @@ export function YouTubeImport({add, select, back}: YouTubeImportProps) {
   }
 
   return <form className="youtube-import" onSubmit={submit} aria-busy={busy}>
-    <label>Channel or playlist<input autoFocus required type="text" placeholder="@handle or YouTube link"
+    <label className="menu-field">Channel or playlist<input className="menu-input" autoFocus required type="text" placeholder="@handle or YouTube link"
       autoCapitalize="none" spellCheck={false} value={link} onChange={e => setLink(e.target.value)}/></label>
-    {error && <p role="alert" className="folder-error">{error}</p>}
-    <div className="youtube-actions"><button type="button" className="menu-link" onClick={back}>{busy ? "Cancel" : "Back to menu"}</button>
-      <button type="submit" className="screen-action" disabled={busy || !link.trim()}>{progress || "Add to dial"}</button></div>
-    <small className="youtube-terms">Channel handles use rss2json to find the public feed. Videos play on YouTube. <a href="https://www.youtube.com/t/terms"
-      target="_blank" rel="noreferrer">YouTube Terms of Service</a> · <a href="https://policies.google.com/privacy"
-      target="_blank" rel="noreferrer">Google Privacy Policy</a></small>
+    {error && <p role="alert" className="menu-error">{error}</p>}
+    <div className="menu-form-actions">{busy && <button type="button" className="menu-button" onClick={back}>Cancel</button>}
+      <button type="submit" className="menu-button primary" disabled={busy || !link.trim()}>
+        {!busy && <Plus aria-hidden="true"/>}{progress || "Add to dial"}</button></div>
+    <small className="youtube-terms">Channel handles use rss2json to find the public feed. Videos play on YouTube.
+      <span><a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a> · <a href="https://policies.google.com/privacy"
+      target="_blank" rel="noreferrer">Google Privacy Policy</a></span></small>
   </form>;
 }

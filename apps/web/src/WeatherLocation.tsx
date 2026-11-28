@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from "react";
+import {ChevronRight, LocateFixed, MapPin} from "lucide-react";
 import {findWeatherPlaces, type WeatherPlace} from "./weather";
 
 export function WeatherLocation({place, choose}: {place: WeatherPlace | null; choose: (place: WeatherPlace | null) => void}) {
@@ -27,16 +28,18 @@ export function WeatherLocation({place, choose}: {place: WeatherPlace | null; ch
     }
   }
   return <div className="weather-settings">
-    <div className="menu-field"><span>Forecast location</span><strong>{place?.name ?? "My location"}</strong></div>
-    <button className="menu-link" onClick={() => choose(null)}>Use my location</button>
-    <form onSubmit={submit}>
-      <input aria-label="City or ZIP code" placeholder="City or ZIP code" value={query} onChange={e => {
+    <strong className="weather-location"><MapPin aria-hidden="true"/>{place?.name ?? "My location"}</strong>
+    <form className="menu-input-row" onSubmit={submit}>
+      <input className="menu-input" aria-label="City or ZIP code" placeholder="City or ZIP code" value={query} onChange={e => {
         search.current?.abort(); setQuery(e.target.value); setResults([]); setStatus("");
       }}/>
-      <button type="submit" className="menu-link" disabled={query.trim().length < 2}>Search</button>
+      <button type="submit" className="menu-button" disabled={query.trim().length < 2}>Search</button>
     </form>
-    {status && <small role="status">{status}</small>}
-    {results.map(result => <button key={result.latitude + "," + result.longitude} className="menu-link"
-      onClick={() => choose(result)}>{result.name}</button>)}
+    {status && <small className="menu-note" role="status">{status}</small>}
+    {results.length > 0 && <div className="menu-list">
+      {results.map(result => <button key={result.latitude + "," + result.longitude} onClick={() => choose(result)}>
+        <span>{result.name}</span><ChevronRight aria-hidden="true"/></button>)}
+    </div>}
+    <button className="menu-text-button" onClick={() => choose(null)}><LocateFixed aria-hidden="true"/>Use my location</button>
   </div>;
 }

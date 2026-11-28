@@ -87,11 +87,15 @@ test("the TV reads a folder in place and reopens it at the live position", async
       if (req.method() === "POST") posts.push({url: req.url(), body: req.postData()});
     });
     await page.goto("/");
-    await page.getByRole("button", {name:"Open folder", exact:true}).click();
     const chooser = page.getByRole("dialog", {name:"Choose a folder"});
     const path = chooser.getByRole("textbox", {name:"Folder path"});
+    await page.route("**/__rabbit_ears/folders", async route => {
+      await path.fill(dir);
+      await route.continue();
+    }, {times: 1});
+    await page.getByRole("button", {name:"Open folder", exact:true}).click();
     await expect(chooser.getByRole("button", {name:"Use this folder"})).toBeEnabled();
-    await path.fill(dir);
+    await expect(path).toHaveValue(dir);
     await chooser.getByRole("button", {name:"Go", exact:true}).click();
     await chooser.getByRole("button", {name:"Series", exact:true}).click();
     await expect(path).toHaveValue(/Series$/);
@@ -190,10 +194,16 @@ test("cabinet menu contains the controls and credits without adding surrounding 
   await expect(panel.getByRole("button", {name:"Applied to all channels", exact:true})).toBeVisible();
   await expect(panel.getByRole("combobox", {name:"Commercials", exact:true})).toHaveValue("off");
   await panel.getByLabel("Scanlines").uncheck();
-  await panel.getByRole("button", {name:"Media credits"}).click();
+  const credits = panel.getByRole("button", {name:"Media credits"});
+  await credits.click();
   await expect(page.getByRole("heading", {name:"IKEA Catalogue · 1990s"})).toBeVisible();
+  await page.getByRole("button", {name:"Back to menu"}).click();
+  await expect(credits).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", {name:"Media credits"})).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Television menu", exact:true})).toBeFocused();
   await expect(page.getByRole("heading")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

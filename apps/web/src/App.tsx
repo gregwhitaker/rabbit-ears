@@ -1,6 +1,7 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from "react";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
 import {Cabinet} from "./Cabinet";
+import {ChannelInfo} from "./ChannelInfo";
 import {FolderPicker} from "./FolderPicker";
 import {LiveScreen} from "./LiveScreen";
 import {YouTubeScreen} from "./YouTubeScreen";
@@ -14,6 +15,13 @@ import {preference, savePreference} from "./storage";
 import {guideChannel, type Channel} from "./catalog";
 import {readWeatherPlace} from "./weather";
 import {weatherStation, withWeatherStation} from "./weatherStation";
+
+const pictureCollapseMs = 160;
+const powerEffectMs = 540;
+const tubeTiming = {
+  "--crt-collapse-time": pictureCollapseMs + "ms",
+  "--crt-power-time": powerEffectMs + "ms"
+} as CSSProperties;
 
 export function App() {
   const lib = useLibrary();
@@ -38,7 +46,10 @@ export function App() {
   const live = getOnAir(activeSchedule(station.timeline, now), now);
   const media = catalog.media[live.segment.mediaId];
 
-  const [on, setOn] = useState(preference("power") !== "off");
+  const [on, setOn] = useState(() => preference("power") !== "off");
+  const [powerEffect, setPowerEffect] = useState<"on" | "off">();
+  const [picture, setPicture] = useState({mounted: on, cycle: 0});
+  const collapseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [muted, setMuted] = useState(preference("muted") !== "false");
   const [volume, setVolume] = useState(() => {
     const value = Number(preference("volume") ?? "0.65");
@@ -65,6 +76,11 @@ export function App() {
     if (on) flash();
     return () => clearTimeout(numberTimer.current);
   }, [channel.id, catalog.id, on, flash]);
+  useEffect(() => {
+    if (!powerEffect) return;
+    const timer = setTimeout(() => setPowerEffect(undefined), powerEffectMs);
+    return () => clearTimeout(timer);
+  }, [powerEffect]);
 
   // Timers only wake the tuner. The wall clock determines the frame even after sleep.
   useEffect(() => {
@@ -83,6 +99,7 @@ export function App() {
       window.removeEventListener("pageshow", refresh);
       document.removeEventListener("fullscreenchange", changed);
       clearTimeout(digitTimer.current);
+      clearTimeout(collapseTimer.current);
     };
   }, [refresh]);
 
@@ -96,10 +113,28 @@ export function App() {
     select(dial[(dialIndex + step + dial.length) % dial.length]);
   }, [dial, dialIndex, select]);
   function power(value: boolean) {
-    setOn(value);
-    savePreference("power", value ? "on" : "off");
-    if (!value) { setMenuOpen(false); lib.closeBrowser(); }
     refresh();
+    if (value === on) return;
+    clearTimeout(collapseTimer.current);
+    const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const position = value ? "on" : "off";
+    setOn(value);
+    setPowerEffect(animate ? position : undefined);
+    savePreference("power", position);
+
+    function closePanels() { setMenuOpen(false); lib.closeBrowser(); }
+    if (value) {
+      if (picture.mounted) closePanels();
+      setPicture({mounted: true, cycle: picture.cycle + 1});
+    } else {
+      // Keep the last picture on the glass just long enough for the raster to collapse.
+      const extinguish = () => {
+        setPicture({mounted: false, cycle: picture.cycle});
+        closePanels();
+      };
+      if (animate) collapseTimer.current = setTimeout(extinguish, pictureCollapseMs);
+      else extinguish();
+    }
   }
   const mute = useCallback(() => {
     setMuted(value => { savePreference("muted", String(!value)); return !value; });
@@ -170,43 +205,45 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [lib.browsing, menuOpen, closeMenu, dial, select, tune, fullscreen, flash, mute]);
 
-  const watching = on && !menuOpen && !lib.browsing;
+  const watching = !menuOpen && !lib.browsing;
+  const screenMuted = muted || !on;
   return <main ref={room} className="television-room" aria-label="Rabbit Ears television">
     <Cabinet number={channel.number} on={on} muted={muted} volume={volume} tune={tune}
       power={() => power(!on)} mute={mute} setVolume={adjustVolume}
       openFolder={() => {setMenuOpen(false); power(true); void lib.choose();}}
-      menuOpen={menuOpen} menu={() => {lib.closeBrowser(); if (menuOpen) closeMenu(); else {power(true); setMenuOpen(true);}}}>
-      <div className="screen-wrap" onDoubleClick={e => {
+      menuOpen={on && menuOpen} menu={() => {lib.closeBrowser(); if (on && menuOpen) closeMenu(); else {power(true); setMenuOpen(true);}}}>
+      <div className="screen-wrap" data-power={powerEffect} style={tubeTiming} onDoubleClick={e => {
         if (e.target instanceof HTMLVideoElement) void fullscreen();
       }}>
-        {guideOn && (on ? <TvGuide catalog={catalog} files={source.files} now={now} refresh={refresh} tune={select}
-          connected={source.connected} reconnect={() => void lib.reconnect()} muted={muted} volume={volume}
-          scanlines={scanlines} active={!menuOpen && !lib.browsing}/> : <div className="glass" data-testid="screen"/>)}
-        {watching && youtubeTuners.map(st => <YouTubeScreen key={st.id} station={st} selected={st.id === channel.id} media={catalog.media}
-          scheduledProgram={media} showNumber={showNumber}
-          muted={muted} volume={volume} scanlines={scanlines} pictureSize={youtubePicture}/>)}
-        {weatherOn && (watching
-          ? <WeatherScreen savedPlace={weatherPlace} program={media} muted={muted} volume={volume} scanlines={scanlines}
-            showNumber={showNumber} chooseCity={() => setMenuOpen(true)}/>
-          : <div className="glass" data-testid="screen"/>)}
-        {!guideOn && !weatherOn && (youtubeStation ? (!watching && <div className="glass" data-testid="screen"/>)
-        : <LiveScreen station={station} media={media} file={source.files.get(media.id)} sourceStartMs={live.sourceStartMs}
-          muted={muted} volume={volume} on={on} connected={source.connected}
-          scanlines={scanlines} showNumber={showNumber && !menuOpen && !lib.browsing} refresh={refresh} reconnect={() => void lib.reconnect()}/>)}
-        {lib.browsing && <FolderPicker initialPath={source.diskPath} close={closeFolder} select={path => {
-          closeFolder(); void lib.fromDisk(path);
-        }}/>}
-        {menuOpen && <TvMenu station={guideOn ? undefined : station} program={media} dial={dial} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
-          errors={[lib.error, controlError]} addYouTube={youtube.add} removeYouTube={() => void removeYouTube()}
-          weatherPlace={weatherPlace} changeWeatherPlace={place => {
-            setWeatherPlace(place); savePreference("weather-place", JSON.stringify(place)); closeMenu();
-          }}
-          youtubePicture={youtubePicture} changeYouTubePicture={value => {setYouTubePicture(value); savePreference("youtubePicture", value);}}
-          select={st => {select(st); closeMenu();}} changeBreaks={settings => {lib.changeBreaks(station.id, settings); refresh();}}
-          setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
-          changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}
-          fullscreen={() => {closeMenu(); void fullscreen();}} samples={() => {closeMenu(); void lib.useSamples();}}
-          openVideos={() => {closeMenu(); void lib.reconnect();}} />}
+        {picture.mounted ? <div className="crt-picture" key={picture.cycle} inert={!on}>
+          {guideOn && <TvGuide catalog={catalog} files={source.files} now={now} refresh={refresh} tune={select}
+            connected={source.connected} reconnect={() => void lib.reconnect()} muted={screenMuted} volume={volume}
+            scanlines={scanlines} active={watching}/>}
+          {watching && youtubeTuners.map(st => <YouTubeScreen key={st.id} station={st} selected={st.id === channel.id} media={catalog.media}
+            scheduledProgram={media} showNumber={showNumber}
+            muted={screenMuted} volume={volume} scanlines={scanlines} pictureSize={youtubePicture}/>)}
+          {!watching && (weatherOn || youtubeStation) && <div className="glass" data-testid="screen"/>}
+          {weatherOn && watching && <WeatherScreen savedPlace={weatherPlace} program={media} muted={screenMuted} volume={volume}
+            scanlines={scanlines} chooseCity={() => setMenuOpen(true)}/>}
+          {(weatherOn || guideOn) && watching && showNumber && <ChannelInfo station={channel} program={weatherOn ? media : undefined}/>}
+          {!guideOn && !weatherOn && !youtubeStation && <LiveScreen station={station} media={media} file={source.files.get(media.id)} sourceStartMs={live.sourceStartMs}
+            muted={screenMuted} volume={volume} on connected={source.connected}
+            scanlines={scanlines} showNumber={showNumber && watching} refresh={refresh} reconnect={() => void lib.reconnect()}/>}
+          {lib.browsing && <FolderPicker initialPath={source.diskPath} close={closeFolder} select={path => {
+            closeFolder(); void lib.fromDisk(path);
+          }}/>}
+          {menuOpen && <TvMenu station={guideOn ? undefined : station} program={media} dial={dial} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
+            errors={[lib.error, controlError]} addYouTube={youtube.add} removeYouTube={() => void removeYouTube()}
+            weatherPlace={weatherPlace} changeWeatherPlace={place => {
+              setWeatherPlace(place); savePreference("weather-place", JSON.stringify(place)); closeMenu();
+            }}
+            youtubePicture={youtubePicture} changeYouTubePicture={value => {setYouTubePicture(value); savePreference("youtubePicture", value);}}
+            select={st => {select(st); closeMenu();}} changeBreaks={settings => {lib.changeBreaks(station.id, settings); refresh();}}
+            setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
+            changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}
+            fullscreen={() => {closeMenu(); void fullscreen();}} samples={() => {closeMenu(); void lib.useSamples();}}
+            openVideos={() => {closeMenu(); void lib.reconnect();}} />}
+        </div> : <div className="glass" data-testid="screen"/>}
       </div>
     </Cabinet>
   </main>;

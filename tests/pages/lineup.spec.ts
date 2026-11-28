@@ -2,10 +2,13 @@ import {expect, test} from "@playwright/test";
 
 test("the Pages site plays the bundled channels and breaks under the repository path", async ({page, baseURL}) => {
   const site = new URL("./", baseURL);
+  // Cartoon Club pre-tunes the neighboring YouTube station while its own film plays.
+  const playerAPI = "https://www.youtube.com/iframe_api";
+  await page.route(playerAPI, route => route.abort());
   const unexpectedRequests: string[] = [];
   page.on("request", request => {
     const url = request.url();
-    if (url.startsWith("http") && !url.startsWith(site.href)) unexpectedRequests.push(url);
+    if (url.startsWith("http") && !url.startsWith(site.href) && url !== playerAPI) unexpectedRequests.push(url);
   });
   await page.clock.install();
   await page.goto("./");
@@ -31,7 +34,7 @@ test("the Pages site plays the bundled channels and breaks under the repository 
   const listings = guide.getByRole("button", {name: /^Tune to channel /});
   const upcoming = ["yellowstone-morning-fog", "hammer-feather-drop", "caminandes-gran-dillama"];
   const originals = ["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny"];
-  await expect(listings).toHaveCount(4);
+  await expect(listings).toHaveCount(6);
   const starts = await listings.locator(".guide-next time").evaluateAll(times =>
     times.map(time => Date.parse(time.getAttribute("datetime")!)));
   for (const [index, name] of upcoming.entries()) {

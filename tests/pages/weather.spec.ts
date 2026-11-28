@@ -26,6 +26,30 @@ const report = {
     temperature_2m_max: [80, 83, 84, 79], temperature_2m_min: [65, 63, 67, 68], weather_code: [2, 0, 2, 95]}
 };
 
+for (const width of [1280, 390]) {
+  test(`TV Guide and Retro Weather share the video channel info position at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height: 800});
+    await page.route(forecastURL, route => route.fulfill({json: report}));
+    await page.clock.install({time: new Date("2025-06-01T20:00:00Z")});
+    await page.clock.pauseAt(new Date("2025-06-01T20:00:01Z"));
+    await page.goto("./");
+    const info = page.locator(".station-id");
+    const number = info.locator("strong");
+    await expect(number).toHaveText("CH 02");
+    const {x, y} = (await number.boundingBox())!;
+    const previous = page.getByRole("button", {name: "Previous channel", exact: true});
+    for (const lines of [["CH 01", "TV Guide"], ["CH 00", "Retro Weather", "Current Conditions"]]) {
+      await previous.click();
+      await expect(info.locator("strong, span, small")).toHaveText(lines);
+      expect(await number.boundingBox()).toMatchObject({x, y});
+      await page.clock.fastForward(2300);
+      await expect(info).toHaveCount(0);
+      await page.keyboard.press("i");
+      await expect(info.locator("strong, span, small")).toHaveText(lines);
+    }
+  });
+}
+
 test("the guide tunes the live forecast and cabinet audio follows the weather station", async ({page, baseURL}) => {
   let requests = 0;
   let cityRequests = 0;

@@ -107,11 +107,11 @@ function ExtendedOutlook({days}: {days: Forecast["days"]}) {
 }
 
 interface Props {
-  savedPlace: WeatherPlace | null; program: Media; volume: number; muted: boolean; scanlines: boolean; showNumber: boolean;
+  savedPlace: WeatherPlace | null; program: Media; volume: number; muted: boolean; scanlines: boolean;
   chooseCity: () => void;
 }
 
-export function WeatherScreen({savedPlace, program, volume, muted, scanlines, showNumber, chooseCity}: Props) {
+export function WeatherScreen({savedPlace, program, volume, muted, scanlines, chooseCity}: Props) {
   const {place, cityName, forecast, failed, retry} = useWeatherForecast(savedPlace);
   const name = cityName ?? place?.name ?? "Local Forecast";
   const current = forecast?.current;
@@ -144,7 +144,6 @@ export function WeatherScreen({savedPlace, program, volume, muted, scanlines, sh
           <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
           {cityName && <> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></>}</small></div>
     </footer>
-    {showNumber && <div className="station-id weather-id" role="status"><strong>CH 00</strong><span>Retro Weather</span></div>}
     {!muted && volume > 0 && <WeatherMusic volume={volume}/>}
   </section>;
 }

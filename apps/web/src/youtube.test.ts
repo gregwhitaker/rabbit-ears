@@ -1,6 +1,7 @@
 import {afterEach, expect, it, vi} from "vitest";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
-import {buildCatalog} from "./catalog";
+import {buildCatalog, sampleCatalog} from "./catalog";
+import {seedPagesYouTubeStations} from "./pagesYouTubeStations";
 import {fetchYouTubeGroup, parseYouTubeSource, type YouTubeGroup} from "./youtube";
 import {readEmbeddedPlaylist} from "./youtubePlaylist";
 import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeStations, youtubeRefreshMs} from "./youtubeCatalog";
@@ -115,4 +116,19 @@ it("keeps dial numbers across folder growth, deduplicates imports and hands off 
   expect(restored.stations[0].number).toBe(4);
   const removed = reviseYouTubeStations(edited, grown, group.id);
   expect(withYouTubeStations(grown, removed).stations.map(s => s.number)).toEqual([2, 3, 5]);
+});
+
+it("adds missing Pages stations around existing imports and remembers a removed default", () => {
+  const local = sampleCatalog(Date.now());
+  const savedChannel = "UC6107grRI4m0o2-emgoDnAA";
+  const saved: YouTubeGroup = {id: "youtube/UU" + savedChannel.slice(2), name: "SmarterEveryDay",
+    programs: [{id: "yt/saved", youtubeId: "saved", title: "Saved episode", durationMs: 60_000}],
+    youtube: {url: "https://www.youtube.com/channel/" + savedChannel, refreshedAt: Date.now()}};
+  const imported = reviseYouTubeStations(undefined, local, saved.id, saved);
+  const seeded = seedPagesYouTubeStations(imported, local);
+  expect(seeded.stations.map(st => [st.name, st.number])).toEqual([["SmarterEveryDay", 5], ["Cleetus McFarland", 6]]);
+  expect(seeded.stations[0]).toEqual(imported.stations[0]);
+  const removed = reviseYouTubeStations(seeded, local, saved.id);
+  expect(seedPagesYouTubeStations(removed, local)).toBe(removed);
+  expect(removed.stations.map(st => st.number)).toEqual([6]);
 });

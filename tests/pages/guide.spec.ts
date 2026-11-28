@@ -10,8 +10,13 @@ test("channel 01 follows the live schedule and tunes a listing at its actual bro
   await previous.click();
   await expect(page.locator(".channel-window")).toHaveText("01");
   const channels = guide.getByRole("button", {name: /^Tune to channel /});
-  await expect(channels.locator(".guide-current strong")).toHaveText(["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny", "Current Conditions"]);
-  await expect(channels.locator(".guide-next strong")).toHaveText(["Yellowstone Morning Fog", "Apollo 15 Hammer-Feather Drop", "Caminandes: Gran Dillama", "Hourly Forecast"]);
+  await expect(channels.locator(".guide-station > span")).toHaveText([
+    "National Parks", "Space Archive", "Cartoon Club", "Cleetus McFarland", "SmarterEveryDay", "Retro Weather"
+  ]);
+  await expect(channels.locator(".guide-current strong")).toHaveText(["Above the Grand Canyon", "The Eagle Has Landed",
+    "Big Buck Bunny", /Abandoned Racetrack/, /Backwards Brain Bicycle/, "Current Conditions"]);
+  await expect(channels.locator(".guide-next strong")).toHaveText(["Yellowstone Morning Fog", "Apollo 15 Hammer-Feather Drop",
+    "Caminandes: Gran Dillama", /Oval Track Battle/, /Why Do Spinning Things/, "Hourly Forecast"]);
   await expect(guide.locator("video")).toBeVisible();
 
   await page.clock.fastForward(90_000);
@@ -64,7 +69,8 @@ test("the listings crawl continuously through the wrap on a small screen and hol
   const bandAtStart = await band.boundingBox();
   let previous = await position();
   let wrapped = false;
-  for (let step = 0; step < 18; step++) {
+  const cycleMs = cycle / rowHeight * 6500;
+  for (let step = 0; step <= Math.ceil(cycleMs / 1500); step++) {
     await page.clock.fastForward(1500);
     const current = await position();
     const travelled = (current - previous + cycle) % cycle;
@@ -75,7 +81,7 @@ test("the listings crawl continuously through the wrap on a small screen and hol
   }
   expect(wrapped).toBe(true);
   expect(await band.boundingBox()).toEqual(bandAtStart);
-  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(4);
+  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(6);
   const space = guide.getByRole("button", {name: /^Tune to channel 03,/});
   await space.hover();
   const held = await position();
@@ -94,21 +100,23 @@ test("the listings crawl continuously through the wrap on a small screen and hol
   expect(await position()).not.toBe(focusedAt);
   await space.focus();
   await page.keyboard.press("ArrowDown");
-  await expect(guide.getByRole("button", {name: /^Tune to channel 04,/})).toBeFocused();
+  const cartoon = guide.getByRole("button", {name: /^Tune to channel 04,/});
+  await expect(cartoon).toBeFocused();
+  const cartoonTitle = await cartoon.locator(".guide-current strong").innerText();
   await page.keyboard.press("Enter");
   await expect(guide).toHaveCount(0);
   await expect(page.locator(".channel-window")).toHaveText("04");
-  await expect(page.locator("video")).toHaveAttribute("aria-label", "Big Buck Bunny");
+  await expect(page.locator("video")).toHaveAttribute("aria-label", cartoonTitle);
 
-  const next = page.getByRole("button", {name: "Next channel", exact: true});
-  await next.click(); // Channel 00 is between Cartoon Club and the guide.
-  await next.click();
+  await page.keyboard.type("01");
+  await page.clock.runFor(500);
   await expect(guide).toBeVisible();
   await page.clock.runFor(64);
-  await page.clock.fastForward(20_500);
+  await page.clock.fastForward(Math.round(cycleMs - 5500));
   const returningParks = grid.locator(".guide-repeat .guide-row").first();
   await expect(returningParks).toBeInViewport({ratio: 0.5});
+  const parksTitle = await returningParks.locator(".guide-current strong").innerText();
   await returningParks.click();
   await expect(page.locator(".channel-window")).toHaveText("02");
-  await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon");
+  await expect(page.locator("video")).toHaveAttribute("aria-label", parksTitle);
 });

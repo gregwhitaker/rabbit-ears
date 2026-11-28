@@ -3,7 +3,6 @@ import {expect, test, type Page} from "@playwright/test";
 const channel = "UC" + "c".repeat(22);
 const uploads = "UU" + channel.slice(2);
 const playlist = "PL_series";
-const matinee = "PL_matinee";
 const start = Date.UTC(2025, 5, 1, 20);
 const menu = (page: Page) => page.getByRole("button", {name: "Television menu", exact: true});
 const selectedPlayer = ".youtube-glass[aria-hidden='false'] .youtube-player iframe";
@@ -27,12 +26,12 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
     }
     const id = url.searchParams.get("list");
     lookups.push("oembed");
-    if (id !== playlist && id !== matinee && id !== uploads) { await route.fulfill({status: 404}); return; }
-    await route.fulfill({json: {title: id === matinee ? "Matinee" : id === playlist ? "Film Night" : "Uploads from Workshop TV", author_name: "Workshop TV"}});
+    if (id !== playlist && id !== uploads) { await route.fulfill({status: 404}); return; }
+    await route.fulfill({json: {title: id === playlist ? "Film Night" : "Uploads from Workshop TV", author_name: "Workshop TV"}});
   });
   await page.exposeFunction("testPlaylist", (id: string) => {
     lookups.push("playlist");
-    return id === matinee ? ["matinee001"] : id === playlist ? playlistVideos() : ["workshop001"];
+    return id === playlist ? playlistVideos() : ["workshop001"];
   });
   // Simulate the documented player events. The iframe exposes only what the TV
   // passed to the player, so the tests can inspect offsets, audio and teardown.
@@ -133,8 +132,8 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await add(page, "@Workshop");
   const dial = page.locator(".channel-window");
   const player = page.locator(selectedPlayer);
-  await expect(dial).toHaveText("05");
-  await expect(info.locator("strong")).toHaveText("CH 05");
+  await expect(dial).toHaveText("07");
+  await expect(info.locator("strong")).toHaveText("CH 07");
   await expect(info.locator("span")).toHaveText("Workshop TV");
   await expect(info.locator("small")).toHaveText("workshop001");
   expect(await info.boundingBox()).toMatchObject({x: localInfo.x, y: localInfo.y});
@@ -145,15 +144,15 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await expect(page.locator("video")).toHaveCount(0);
   await add(page, "https://www.youtube.com/channel/" + channel);
   await expect(player).toHaveAttribute("data-video", "workshop001");
-  await expect(dial).toHaveText("05");
+  await expect(dial).toHaveText("07");
   expect(lookups.filter(call => call === "feed")).toHaveLength(1);
 
   await add(page, "https://www.youtube.com/watch?v=film001&list=" + playlist);
-  await expect(dial).toHaveText("06");
+  await expect(dial).toHaveText("08");
   await expect(player).toHaveAttribute("data-video", "film001");
   await expectFilledPicture(page, 4 / 3);
   await add(page, "https://www.youtube.com/playlist?list=" + playlist);
-  await expect(dial).toHaveText("06");
+  await expect(dial).toHaveText("08");
   await expect(player).toHaveAttribute("data-video", "film001");
   const first = Number(await player.getAttribute("data-start"));
   expect(first).toBeGreaterThan(0);
@@ -161,9 +160,9 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await page.clock.fastForward(7000);
   await expect(info).toHaveCount(0);
-  await page.keyboard.type("06");
+  await page.keyboard.type("08");
   await expect(player).toHaveAttribute("data-video", "film001");
-  await expect(info.locator("strong")).toHaveText("CH 06");
+  await expect(info.locator("strong")).toHaveText("CH 08");
   await expect(info.locator("span")).toHaveText("Film Night");
   expect(Number(await player.getAttribute("data-start"))).toBe(first);
 
@@ -181,7 +180,7 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await expect(page.getByRole("button", {name: "Play live"})).toHaveCount(0);
   const count = lookups.length;
   await page.reload();
-  await expect(dial).toHaveText("06");
+  await expect(dial).toHaveText("08");
   await expect(player).toHaveAttribute("data-video", "film002");
   expect(lookups).toHaveLength(count);
   await page.getByRole("button", {name: "POWER", exact: true}).click();
@@ -190,15 +189,15 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await expect(player).toHaveAttribute("data-video", "film002");
   await menu(page).click();
   await expect(player).toHaveCount(0);
-  await expect(page.getByRole("option", {name: "05 · Workshop TV"})).toHaveCount(1);
-  await expect(page.getByRole("option", {name: "06 · Film Night"})).toHaveCount(1);
+  await expect(page.getByRole("option", {name: "07 · Workshop TV"})).toHaveCount(1);
+  await expect(page.getByRole("option", {name: "08 · Film Night"})).toHaveCount(1);
   await expect(page.getByLabel("Commercials")).toHaveCount(0);
   await page.getByRole("button", {name: "Remove from dial"}).click();
   await expect(dial).toHaveText("02");
   await expect(page.locator("video")).toHaveCount(1);
   await page.reload();
   await menu(page).click();
-  await expect(page.getByRole("option", {name: "05 · Workshop TV"})).toHaveCount(1);
+  await expect(page.getByRole("option", {name: "07 · Workshop TV"})).toHaveCount(1);
   await expect(page.getByRole("option", {name: /Film Night/})).toHaveCount(0);
 });
 
@@ -260,7 +259,7 @@ test("YouTube crops the picture to the rounded tube and remembers picture size a
   expect(await scanlines()).toBe(lines);
 });
 
-test("both neighboring YouTube stations play silently and the dial reveals the same running player", async ({page}) => {
+test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through the same running players", async ({page}) => {
   await youtubeFixture(page);
   await page.route("https://api.open-meteo.com/**", route => route.abort());
   await page.clock.install({time: start});
@@ -280,10 +279,6 @@ test("both neighboring YouTube stations play silently and the dial reveals the s
   }
   await add(page, "@Workshop");
   await expect(current).toHaveAttribute("data-video", "workshop001");
-  await add(page, "youtube.com/playlist?list=" + playlist);
-  await expect(current).toHaveAttribute("data-video", "film001");
-  await add(page, "youtube.com/playlist?list=" + matinee);
-  await expect(current).toHaveAttribute("data-video", "matinee001");
   await page.getByRole("button", {name: "Unmute", exact: true}).click();
   await page.keyboard.type("03");
   await expect(dial).toHaveText("03");
@@ -291,10 +286,12 @@ test("both neighboring YouTube stations play silently and the dial reveals the s
 
   await forward.click();
   await expect(dial).toHaveText("04");
-  await checkStandby("workshop001");
+  await checkStandby("25Iy2DqMMQg");
   await expect(page.locator(".youtube-interference")).toHaveCount(0);
   await page.clock.fastForward(2200);
   await forward.click();
+  await expect(dial).toHaveText("05");
+  await expect(current).toHaveAttribute("data-video", "25Iy2DqMMQg");
   await expect(current).toHaveAttribute("data-prepared", "yes");
   await expect(current).toHaveAttribute("data-loads", "1");
   await expect(current).toHaveAttribute("data-muted", "false");
@@ -306,12 +303,13 @@ test("both neighboring YouTube stations play silently and the dial reveals the s
 
   await forward.click();
   await expect(dial).toHaveText("06");
+  await expect(current).toHaveAttribute("data-video", "MFzDaBzBlL0");
   await expect(standby).toHaveCount(2);
+  await checkStandby("25Iy2DqMMQg");
   await checkStandby("workshop001");
-  await checkStandby("matinee001");
   await page.clock.fastForward(5200);
   await forward.click();
-  await expect(current).toHaveAttribute("data-video", "matinee001");
+  await expect(current).toHaveAttribute("data-video", "workshop001");
   await expect(current).toHaveAttribute("data-prepared", "yes");
   await expect(current).toHaveAttribute("data-loads", "1");
   await expect(overlay).toHaveCount(0);
@@ -322,7 +320,7 @@ test("both neighboring YouTube stations play silently and the dial reveals the s
   await expect(all).toHaveCount(0);
   await back.click();
   await expect(dial).toHaveText("00");
-  await checkStandby("matinee001");
+  await checkStandby("workshop001");
   await page.clock.fastForward(5200);
   await back.click();
   await expect(current).toHaveAttribute("data-prepared", "yes");
@@ -337,7 +335,7 @@ test("blue tracking interference moves across the playing picture and fades as t
   await page.clock.install({time: start});
   await page.goto("./");
   await add(page, "youtube.com/playlist?list=" + playlist);
-  const view = page.locator(".youtube-view");
+  const view = page.getByTestId("screen").locator(".youtube-view");
   const player = view.locator("iframe");
   const overlay = view.locator("canvas.youtube-interference");
   await expect(player).toHaveAttribute("data-video", "buffering");
@@ -361,6 +359,7 @@ test("blue tracking interference moves across the playing picture and fades as t
   await expect.poll(color).not.toEqual(first);
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(surface).toHaveCSS("filter", "none");
+  await page.clock.runFor(32); // Let the canvas paint its reduced-motion frame.
   const still = await color();
   await player.evaluate(el => {el.dataset.original = "yes";});
   await page.clock.fastForward(11_000);
@@ -407,7 +406,7 @@ test("clicking the picture or encountering blocked playback clears the interfere
   await player.evaluate(el => {el.dataset.original = "yes";});
   await page.getByRole("button", {name: "Show YouTube controls"}).click();
   await expect(overlay).toHaveCount(0);
-  await expect(page.locator(".youtube-player")).toHaveCSS("filter", "none");
+  await expect(page.getByTestId("screen").locator(".youtube-player")).toHaveCSS("filter", "none");
   await expect(page.getByRole("button", {name: "Hide YouTube controls"})).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("play-video")));
   await expect(overlay).toHaveCount(0);
@@ -469,7 +468,7 @@ test("an inaccessible playlist leaves the dial intact and a failed embed recover
   await page.getByRole("button", {name: "Add to dial"}).click();
   const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "film001");
-  await expect(page.locator(".channel-window")).toHaveText("05");
+  await expect(page.locator(".channel-window")).toHaveText("07");
   const offset = Number(await player.getAttribute("data-start"));
   await page.evaluate(() => window.dispatchEvent(new Event("fail-video")));
   await expect(page.getByText(/This video can’t play here/)).toBeVisible();
@@ -488,7 +487,7 @@ test("a saved YouTube station keeps its number in a folder lineup and can tune w
   });
   await page.goto("./");
   await add(page, "@Workshop");
-  await expect(page.locator(".channel-window")).toHaveText("05");
+  await expect(page.locator(".channel-window")).toHaveText("07");
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle("Movies", {create: true});
@@ -501,11 +500,11 @@ test("a saved YouTube station keeps its number in a folder lineup and can tune w
   await page.getByRole("button", {name: "My video channels"}).click();
   await expect(page.locator("video")).toHaveAttribute("aria-label", "Evening film");
   await menu(page).click();
-  await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption({label: "05 · Workshop TV"});
+  await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption({label: "07 · Workshop TV"});
   const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await page.reload();
-  await expect(page.locator(".channel-window")).toHaveText("05");
+  await expect(page.locator(".channel-window")).toHaveText("07");
   await expect(player).toHaveAttribute("data-video", "workshop001");
 });
 
@@ -529,7 +528,7 @@ test("a daily playlist refresh picks up a new video at the next program boundary
   await page.clock.fastForward(Math.ceil((600 - offset) * 1000) + 50);
   await page.evaluate(() => window.dispatchEvent(new Event("finish-video")));
   await expect(player).toHaveAttribute("data-video", "newFilm");
-  await expect(page.locator(".channel-window")).toHaveText("05");
+  await expect(page.locator(".channel-window")).toHaveText("07");
 });
 
 test("canceling a key-free import discards its partial lineup and releases the cued player", async ({page}) => {
@@ -545,6 +544,6 @@ test("canceling a key-free import discards its partial lineup and releases the c
   videos = ["unavailable", "live", "film001"];
   await add(page, "youtube.com/playlist?list=" + playlist);
   await expect(page.locator(selectedPlayer)).toHaveAttribute("data-video", "film001");
-  await expect(page.locator(".channel-window")).toHaveText("05");
+  await expect(page.locator(".channel-window")).toHaveText("07");
   await expect(page.locator("iframe[data-lookup]")).toHaveCount(0);
 });

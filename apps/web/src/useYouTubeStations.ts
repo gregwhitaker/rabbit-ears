@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import type {Catalog} from "./catalog";
+import {seedPagesYouTubeStations} from "./pagesYouTubeStations";
 import {editLibraryCatalog, readLibrary} from "./storage";
 import {fetchYouTubeGroup, YouTubeLineupUnavailable} from "./youtube";
 import type {ImportProgress} from "./youtubePlaylist";
@@ -18,11 +19,23 @@ export function useYouTubeStations(local: Catalog) {
     const {signal} = controller;
     let refreshing = false;
     const retryAfter = new Map<string, number>();
+    let sessionDefaults: Catalog | undefined;
     async function refresh() {
       if (refreshing || document.hidden) return;
       refreshing = true;
       try {
         let cache = (await readLibrary(youtubeLibraryId))?.catalog;
+        if (import.meta.env.MODE === "pages") {
+          const seed = (current?: Catalog) => seedPagesYouTubeStations(current, localRef.current);
+          const seeded = seed(cache ?? sessionDefaults);
+          if (seeded !== cache) {
+            // Recheck the saved numbers in the transaction in case another tab just edited the dial.
+            cache = await editLibraryCatalog(youtubeLibraryId, seed).catch(() => {
+              sessionDefaults = seeded;
+              return seeded;
+            });
+          }
+        }
         if (cache && expiredLineups(cache).length) {
           // Discard expired YouTube metadata even when offline, while preserving
           // each subscription's URL and dial number for the next refresh.
