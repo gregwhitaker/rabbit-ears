@@ -18,6 +18,28 @@ async function menu(page: Page) {
   return page.getByRole("dialog", {name:"Television menu"});
 }
 
+test("F toggles fullscreen once per press without interrupting text entry", async ({page}) => {
+  await page.goto("/");
+  const fullscreen = page.locator(":fullscreen");
+  await page.getByRole("slider", {name:"Volume"}).focus();
+  await page.keyboard.down("f");
+  await expect(fullscreen).toHaveAttribute("aria-label", "Rabbit Ears television");
+  await page.keyboard.down("f");
+  await page.keyboard.up("f");
+
+  const panel = await menu(page);
+  await expect(panel.getByRole("button", {name:/Leave full screen/})).toBeVisible();
+  await page.keyboard.press("Shift+F");
+  await expect(fullscreen).toHaveCount(0);
+  await expect(panel.getByRole("button", {name:/Full screen/})).toBeVisible();
+
+  await panel.getByRole("button", {name:"Add YouTube channel"}).click();
+  const link = page.getByRole("textbox", {name:"Channel or playlist"});
+  await link.press("f");
+  await expect(link).toHaveValue("f");
+  await expect(fullscreen).toHaveCount(0);
+});
+
 test("the lone TV joins a live break after tuning away and starts the next show automatically", async ({page}) => {
   await page.clock.install({time: start});
   await page.goto("/");

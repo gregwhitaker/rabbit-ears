@@ -124,14 +124,24 @@ export function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (lib.browsing) { if (e.key === "Escape") closeFolder(); return; }
-      if (menuOpen && e.key === "Escape") { closeMenu(); return; }
-      if (menuOpen || e.altKey || e.ctrlKey || e.metaKey ||
-        (e.target instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName))) return;
+      if (e.key === "Escape") {
+        if (lib.browsing) closeFolder();
+        else if (menuOpen) closeMenu();
+        return;
+      }
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target;
+      if (target instanceof HTMLElement && (target.isContentEditable ||
+        target.matches("select, textarea, input:not([type=range], [type=checkbox])"))) return;
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        if (!e.repeat) void fullscreen();
+        return;
+      }
+      if (lib.browsing || menuOpen || target instanceof HTMLInputElement) return;
       if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.key)) {
         e.preventDefault(); tune(e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : -1);
       } else if (e.key.toLowerCase() === "m") mute();
-      else if (e.key.toLowerCase() === "f") void fullscreen();
       else if (e.key.toLowerCase() === "i") flash();
       else if (/^\d$/.test(e.key)) {
         digits.current += e.key;

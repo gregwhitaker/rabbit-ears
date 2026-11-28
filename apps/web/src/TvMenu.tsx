@@ -76,7 +76,7 @@ export function TvMenu({station, dial, catalog, now, scanlines, full, hasFolder,
       {!station?.youtube && <label className="menu-field"><span>Scanlines</span><input type="checkbox" checked={scanlines}
         onChange={e => changeScanlines(e.target.checked)}/></label>}
       <div className="menu-links">
-        <button onClick={fullscreen}>{full ? "Leave full screen" : "Full screen"}</button>
+        <button onClick={fullscreen} aria-keyshortcuts="F">{full ? "Leave full screen" : "Full screen"} <span aria-hidden="true">(F)</span></button>
         <button onClick={() => setCredits(true)}>Media credits</button>
         <button onClick={openVideos}>{hasFolder ? "Rescan folder" : "My video channels"}</button>
         {hasFolder && <button onClick={samples}>Sample channels</button>}
