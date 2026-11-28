@@ -142,6 +142,32 @@ export function activeSchedule(timeline: Timeline, nowMs: number): Schedule {
   return timeline.pending && nowMs >= (timeline.pendingAtMs ?? timeline.pending.epochMs) ? timeline.pending : timeline.current;
 }
 
+function nextProgramTime(schedule: Schedule, live: ReturnType<typeof getOnAir>, includeResumes: boolean) {
+  let at = live.endsAtMs;
+  for (let step = 1; step <= schedule.segments.length; step++) {
+    const slot = schedule.segments[(live.index + step) % schedule.segments.length];
+    if (slot.kind === "program" && (includeResumes || slot.sourceInMs === 0)) break;
+    at += slot.durationMs;
+  }
+  return at;
+}
+
+export function getGuideListing(timeline: Timeline, nowMs: number) {
+  const schedule = activeSchedule(timeline, nowMs);
+  const live = getOnAir(schedule, nowMs);
+  // During a break, list the show that follows it, even when it resumes mid-program.
+  const includeResumes = live.segment.kind === "commercial";
+  let nextAtMs = nextProgramTime(schedule, live, includeResumes);
+  const handoff = timeline.pendingAtMs ?? timeline.pending?.epochMs;
+  if (timeline.pending && schedule !== timeline.pending && handoff !== undefined && handoff <= nextAtMs) {
+    const incoming = getOnAir(timeline.pending, handoff);
+    nextAtMs = incoming.segment.kind === "program" && (includeResumes || incoming.sourceTimeMs === 0)
+      ? handoff : nextProgramTime(timeline.pending, incoming, includeResumes);
+  }
+  const next = getOnAir(activeSchedule(timeline, nextAtMs), nextAtMs);
+  return {live, next, nextAtMs};
+}
+
 function sameLineup(a: Schedule, b: Schedule) {
   return a.durationMs === b.durationMs && a.segments.length === b.segments.length &&
     a.segments.every((s, i) => {
@@ -157,12 +183,7 @@ export function reviseTimeline(previous: Timeline | undefined, next: Schedule, n
   if (sameLineup(current, next)) return {current};
   if (previous.pending && previous.pending !== current && sameLineup(previous.pending, next)) return previous;
   const onAir = getOnAir(current, nowMs);
-  let boundary = onAir.endsAtMs;
-  for (let step = 1; step <= current.segments.length; step++) {
-    const slot = current.segments[(onAir.index + step) % current.segments.length];
-    if (slot.kind === "program" && slot.sourceInMs === 0) break;
-    boundary += slot.durationMs;
-  }
+  const boundary = nextProgramTime(current, onAir, false);
   return {current, pending: {...next, epochMs: boundary}};
 }
 

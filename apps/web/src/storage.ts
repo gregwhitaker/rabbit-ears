@@ -61,6 +61,26 @@ export async function storeLibrary(record: LibraryRecord) {
   });
 }
 
+// Read and write in the same transaction so imports and refreshes from different
+// tabs cannot overwrite another station or claim the same dial number.
+export async function editLibraryCatalog(id: string, edit: (current?: Catalog) => Catalog): Promise<Catalog> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("libraries", "readwrite");
+    const store = tx.objectStore("libraries");
+    const read = store.get(id);
+    let result: Catalog;
+    read.onsuccess = () => {
+      try {
+        result = edit(read.result?.catalog);
+        store.put({catalog: result}, id);
+      } catch (error) { tx.abort(); reject(error); }
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
+}
+
 export function preference(key: string): string | null {
   try { return localStorage.getItem("rabbit-ears." + key); } catch { return null; }
 }

@@ -1,21 +1,28 @@
-import {useCallback, useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {X} from "lucide-react";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
 import {Cabinet} from "./Cabinet";
 import {FolderPicker} from "./FolderPicker";
 import {LiveScreen} from "./LiveScreen";
+import {YouTubeScreen} from "./YouTubeScreen";
 import {TvMenu} from "./TvMenu";
+import {TvGuide} from "./TvGuide";
 import {useLibrary} from "./useLibrary";
+import {useYouTubeStations} from "./useYouTubeStations";
 import {preference, savePreference} from "./storage";
-import type {Station} from "./catalog";
+import {guideChannel, type Channel} from "./catalog";
 
 export function App() {
   const lib = useLibrary();
   const {source} = lib;
-  const {catalog} = source;
+  const youtube = useYouTubeStations(source.catalog);
+  const {catalog} = youtube;
   const [selection, setSelection] = useState({library: catalog.id, id: preference("channel." + catalog.id)});
   const stationId = selection.library === catalog.id ? selection.id : preference("channel." + catalog.id);
   const station = catalog.stations.find(st => st.id === stationId) ?? catalog.stations[0];
+  const guideOn = stationId === guideChannel.id;
+  const channel = guideOn ? guideChannel : station;
+  const dial = useMemo(() => [guideChannel, ...catalog.stations], [catalog.stations]);
   const [now, setNow] = useState(Date.now);
   const refresh = useCallback(() => setNow(Date.now()), []);
   const live = getOnAir(activeSchedule(station.timeline, now), now);
@@ -45,15 +52,15 @@ export function App() {
   useEffect(() => {
     if (on) flash();
     return () => clearTimeout(numberTimer.current);
-  }, [station.id, catalog.id, on, flash]);
+  }, [channel.id, catalog.id, on, flash]);
 
   // Timers only wake the tuner. The wall clock determines the frame even after sleep.
   useEffect(() => {
-    if (!on) return;
+    if (!on || guideOn) return;
     const delay = Math.max(5, Math.min(30_000, live.endsAtMs - Date.now() + 2));
     const timer = setTimeout(refresh, delay);
     return () => clearTimeout(timer);
-  }, [now, on, live.endsAtMs, refresh]);
+  }, [now, on, guideOn, live.endsAtMs, refresh]);
   useEffect(() => {
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("pageshow", refresh);
@@ -67,16 +74,16 @@ export function App() {
     };
   }, [refresh]);
 
-  const select = useCallback((st: Station) => {
+  const select = useCallback((st: Channel) => {
     setSelection({library: catalog.id, id: st.id});
     savePreference("channel." + catalog.id, st.id);
     flash();
     refresh();
   }, [catalog.id, flash, refresh]);
   const tune = useCallback((step: number) => {
-    const index = catalog.stations.indexOf(station);
-    select(catalog.stations[(index + step + catalog.stations.length) % catalog.stations.length]);
-  }, [catalog.stations, station, select]);
+    const index = dial.indexOf(channel);
+    select(dial[(index + step + dial.length) % dial.length]);
+  }, [dial, channel, select]);
   function power(value: boolean) {
     setOn(value);
     savePreference("power", value ? "on" : "off");
@@ -107,6 +114,13 @@ export function App() {
     lib.closeBrowser();
     room.current?.querySelector<HTMLButtonElement>("[aria-label='Open folder']")?.focus();
   }
+  async function removeYouTube() {
+    try {
+      await youtube.remove(station.id);
+      select(catalog.stations.find(st => st.id !== station.id)!);
+      closeMenu();
+    } catch { setMessage("Could not remove this station from browser storage."); }
+  }
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -123,7 +137,7 @@ export function App() {
         digits.current += e.key;
         clearTimeout(digitTimer.current);
         digitTimer.current = setTimeout(() => {
-          const st = catalog.stations.find(s => s.number === Number(digits.current));
+          const st = dial.find(s => s.number === Number(digits.current));
           digits.current = "";
           if (st) select(st);
         }, 480);
@@ -131,31 +145,42 @@ export function App() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [lib.browsing, menuOpen, closeMenu, catalog.stations, select, tune, fullscreen, flash, mute]);
+  }, [lib.browsing, menuOpen, closeMenu, dial, select, tune, fullscreen, flash, mute]);
 
+  const notice = on && !lib.browsing && (lib.busy || lib.notice || message) && <div className="screen-notice" role="status">
+    <span>{lib.busy || lib.notice || message}</span>
+    {!lib.busy && <button aria-label="Dismiss message" onClick={() => {lib.clearNotice(); setMessage("");}}><X size={16}/></button>}
+  </div>;
   return <main ref={room} className="television-room" aria-label="Rabbit Ears television">
-    <Cabinet number={station.number} on={on} muted={muted} volume={volume} tune={tune}
+    <Cabinet number={channel.number} on={on} muted={muted} volume={volume} tune={tune}
       power={() => power(!on)} mute={mute} setVolume={adjustVolume}
       openFolder={() => {setMenuOpen(false); power(true); void lib.choose();}}
       menuOpen={menuOpen} menu={() => {lib.closeBrowser(); if (menuOpen) closeMenu(); else {power(true); setMenuOpen(true);}}}>
       <div className="screen-wrap" onDoubleClick={e => {
         if (e.target instanceof HTMLVideoElement) void fullscreen();
       }}>
-        <LiveScreen station={station} media={media} file={source.files.get(media.id)} sourceStartMs={live.sourceStartMs}
+        {guideOn && (on ? <TvGuide catalog={catalog} files={source.files} now={now} refresh={refresh} tune={select}
+          connected={source.connected} reconnect={() => void lib.reconnect()} muted={muted} volume={volume}
+          scanlines={scanlines} active={!menuOpen && !lib.browsing}/> : <div className="glass" data-testid="screen"/>)}
+        {!guideOn && (station.youtube ? (on && !menuOpen && !lib.browsing
+          ? <YouTubeScreen key={station.id} station={station} media={catalog.media} muted={muted} volume={volume}/>
+          : <div className="glass" data-testid="screen"/>)
+        : <LiveScreen station={station} media={media} file={source.files.get(media.id)} sourceStartMs={live.sourceStartMs}
           muted={muted} volume={volume} on={on} connected={source.connected}
-          scanlines={scanlines} showNumber={showNumber && !menuOpen && !lib.browsing} refresh={refresh} reconnect={() => void lib.reconnect()}/>
+          scanlines={scanlines} showNumber={showNumber && !menuOpen && !lib.browsing} refresh={refresh} reconnect={() => void lib.reconnect()}/>)}
         {lib.browsing && <FolderPicker initialPath={source.diskPath} close={closeFolder} select={path => {
           closeFolder(); void lib.fromDisk(path);
         }}/>}
-        {menuOpen && <TvMenu station={station} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
+        {menuOpen && <TvMenu station={guideOn ? undefined : station} dial={dial} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
+          addYouTube={youtube.add} localYouTubeKey={youtube.localKey} removeYouTube={() => void removeYouTube()}
           select={st => {select(st); closeMenu();}} changeBreaks={settings => {lib.changeBreaks(station.id, settings); refresh();}}
           setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
           changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}
           fullscreen={() => {closeMenu(); void fullscreen();}} samples={() => {closeMenu(); void lib.useSamples();}}
           openVideos={() => {closeMenu(); void lib.reconnect();}} />}
-        {on && !lib.browsing && (lib.busy || lib.notice || message) && <div className="screen-notice" role="status"><span>{lib.busy || lib.notice || message}</span>
-          {!lib.busy && <button aria-label="Dismiss message" onClick={() => {lib.clearNotice(); setMessage("");}}><X size={16}/></button>}</div>}
+        {(guideOn || !station.youtube) && notice}
       </div>
+      {!guideOn && station.youtube && notice}
     </Cabinet>
   </main>;
 }

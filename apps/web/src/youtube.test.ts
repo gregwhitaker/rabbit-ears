@@ -1,0 +1,99 @@
+import {afterEach, expect, it, vi} from "vitest";
+import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
+import {buildCatalog} from "./catalog";
+import {fetchYouTubeGroup, parseYouTubeSource, type YouTubeGroup} from "./youtube";
+import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeStations, youtubeRefreshMs} from "./youtubeCatalog";
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const channel = "UC" + "z".repeat(22);
+const signal = () => new AbortController().signal;
+
+it("recognizes channel links, international handles and shared playlist links", () => {
+  expect(parseYouTubeSource(" @Café ")).toEqual({kind: "handle", value: "@Café"});
+  expect(parseYouTubeSource("youtube.com/@Caf%C3%A9/videos")).toEqual({kind: "handle", value: "@Café"});
+  expect(parseYouTubeSource("https://youtube.com/channel/" + channel)).toEqual({kind: "channel", value: channel});
+  expect(parseYouTubeSource("https://m.youtube.com/user/OldName")).toEqual({kind: "username", value: "OldName"});
+  for (const link of ["youtube.com/playlist?list=PL_12", "youtu.be/vid?list=PL_12", "youtube.com/watch?v=vid&list=PL_12"]) {
+    expect(parseYouTubeSource(link)).toEqual({kind: "playlist", value: "PL_12"});
+  }
+  for (const link of ["https://youtube.com.example/@someone", "https://example.com/?list=PL_12", "youtube.com/watch?v=vid",
+    "youtube.com/@bad%2Fpath", "file://youtube.com/@someone", "https://u@youtube.com/@someone"]) {
+    expect(() => parseYouTubeSource(link)).toThrow(/Paste a YouTube/);
+  }
+});
+
+it("reads every uploads page, filters unplayable videos and preserves playlist order and repetitions", async () => {
+  const calls: URL[] = [];
+  const fetch = vi.fn(async (url: URL) => {
+    calls.push(url);
+    const video = (id: string, overrides = {}) => ({id, snippet: {title: id}, contentDetails: {duration: "PT1M2.5S"},
+      status: {embeddable: true, privacyStatus: "public"}, ...overrides});
+    switch (url.pathname.split("/").pop()) {
+      case "channels": return Response.json({items: [{id: channel, snippet: {title: "My channel"},
+        contentDetails: {relatedPlaylists: {uploads: "UU123"}}}]});
+      case "playlistItems": {
+        const second = url.searchParams.has("pageToken");
+        const ids = second ? ["long", "ok"] : ["ok", "missing", "restricted", "live", "private", "disabled"];
+        return Response.json({items: ids.map(videoId => ({contentDetails: {videoId}})), nextPageToken: second ? undefined : "next"});
+      }
+      case "videos": return Response.json({items: [
+        video("long", {contentDetails: {duration: "P1DT2H3M4S"}}),
+        video("disabled", {status: {embeddable: false, privacyStatus: "public"}}),
+        video("private", {status: {embeddable: true, privacyStatus: "private"}}),
+        video("restricted", {contentDetails: {duration: "PT3M", contentRating: {ytRating: "ytAgeRestricted"}}}),
+        video("live", {snippet: {title: "Live", liveBroadcastContent: "live"}}), video("ok")
+      ]});
+      default: throw new Error("Unexpected endpoint");
+    }
+  });
+  vi.stubGlobal("fetch", fetch);
+  const group = await fetchYouTubeGroup("@MyChannel", "test", signal());
+  expect(calls[0].searchParams.get("forHandle")).toBe("@MyChannel");
+  expect(calls[1].searchParams.get("playlistId")).toBe("UU123");
+  expect(calls[3].searchParams.get("pageToken")).toBe("next");
+  expect(group).toMatchObject({id: "youtube/UU123", name: "My channel", youtube: {url: "https://www.youtube.com/channel/" + channel}});
+  expect(group.programs.map(p => [p.youtubeId, p.durationMs])).toEqual([["ok", 62500], ["long", 93784000], ["ok", 62500]]);
+});
+
+it("reports a missing key, inaccessible playlist, and exhausted quota without creating a station", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await expect(fetchYouTubeGroup("@Channel", "", signal())).rejects.toThrow(/API key/);
+  expect(fetch).not.toHaveBeenCalled();
+  const link = "youtube.com/playlist?list=PL_missing";
+  fetch.mockResolvedValueOnce(Response.json({items: []}));
+  await expect(fetchYouTubeGroup(link, "key", signal())).rejects.toThrow(/private or unavailable/);
+  fetch.mockResolvedValueOnce(Response.json({error: {errors: [{reason: "quotaExceeded"}]}}, {status: 403}));
+  await expect(fetchYouTubeGroup(link, "key", signal())).rejects.toThrow(/request limit/);
+});
+
+it("keeps dial numbers across folder growth, deduplicates imports and hands off a refresh at the program boundary", () => {
+  const now = Date.UTC(2025, 0, 1);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const program = (id: string) => ({id, youtubeId: id, title: id, durationMs: 100_000});
+  const base = buildCatalog("local", "Folder", ["A", "B"].map(id => ({id, name: id, programs: [program(id)]})), []);
+  const group: YouTubeGroup = {id: "youtube/one", name: "Music", programs: [program("old")], youtube: {url: "link", refreshedAt: now}};
+  const saved = reviseYouTubeStations(undefined, base, group.id, group);
+  const grown = buildCatalog("local", "Folder", ["A", "B", "C"].map(id => ({id, name: id, programs: [program(id)]})), [], base);
+  expect(withYouTubeStations(grown, saved).stations.map(s => [s.id, s.number])).toEqual([["A", 2], ["B", 3], [group.id, 4], ["C", 5]]);
+  clock.mockReturnValue(now + 1500);
+  const edited = reviseYouTubeStations(saved, grown, group.id, {...group, programs: [program("new")]});
+  expect(edited.stations).toHaveLength(1);
+  const station = edited.stations[0];
+  expect(station).toMatchObject({number: 4, mode: "off"});
+  const handoff = station.timeline.pending!.epochMs;
+  expect(getOnAir(activeSchedule(station.timeline, handoff - 1), handoff - 1).segment.mediaId).toBe("old");
+  expect(getOnAir(activeSchedule(station.timeline, handoff), handoff).segment.mediaId).toBe("new");
+  expect(edited.media.old).toBeDefined();
+  clock.mockReturnValue(now + 31 * youtubeRefreshMs);
+  const [expired] = expiredLineups(edited);
+  const offline = reviseYouTubeStations(edited, grown, expired.id, unavailableLineup(expired, 0));
+  expect(offline.media.new).toBeUndefined();
+  expect(offline.media.old).toBeUndefined();
+  expect(offline.stations[0]).toMatchObject({number: 4, youtube: {url: "link", unavailable: true}});
+  const restored = reviseYouTubeStations(offline, grown, group.id, {...group, youtube: {...group.youtube, refreshedAt: Date.now()}});
+  expect(restored.stations[0].timeline.pending).toBeUndefined();
+  expect(restored.stations[0].number).toBe(4);
+  const removed = reviseYouTubeStations(edited, grown, group.id);
+  expect(withYouTubeStations(grown, removed).stations.map(s => s.number)).toEqual([2, 3, 5]);
+});

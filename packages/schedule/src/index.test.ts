@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {activeSchedule, compileSchedule, getOnAir, retimeBreaks, reviseTimeline, type Commercial} from "./index";
+import {activeSchedule, compileSchedule, getGuideListing, getOnAir, retimeBreaks, reviseTimeline, type Commercial} from "./index";
 
 const movie = {id: "movie", durationMs: 120_000, cuePointsMs: [40_000]};
 const spot: Commercial = {id: "spot", decade: 1980, durationMs: 30_000};
@@ -52,6 +52,38 @@ describe("wall-clock channel tuning", () => {
     expect(getOnAir(activeSchedule(revision, 183_000), 183_000).sourceTimeMs).toBe(2000);
     expect(reviseTimeline(revision, next, 68_000)).toBe(revision);
     expect(reviseTimeline(revision, first, 68_000)).toEqual({current: first});
+  });
+});
+
+describe("TV guide listings", () => {
+  const short = {id: "short", durationMs: 20_000};
+  const current = compileSchedule("guide", [movie, short], [spot], "mixed", 1000);
+
+  it("lists full airings, the return from a break, and the first program of the next loop", () => {
+    const cases: [number, string, string, number, number][] = [
+      [1000, "movie", "short", 181_000, 0],
+      [41_000, "spot", "movie", 71_000, 40_000],
+      [71_000, "movie", "short", 181_000, 0],
+      [151_000, "spot", "short", 181_000, 0],
+      [181_000, "short", "movie", 231_000, 0]
+    ];
+    for (const [now, onAir, upNext, at, inPoint] of cases) {
+      const {live, next, nextAtMs} = getGuideListing({current}, now);
+      expect([live.segment.mediaId, next.segment.mediaId, nextAtMs, next.sourceTimeMs])
+        .toEqual([onAir, upNext, at, inPoint]);
+    }
+  });
+
+  it("shows a pending lineup before it airs and a mid-program handoff at its actual return time", () => {
+    const replacement = compileSchedule("guide", [{...short, id: "premiere"}], [], "off", 0);
+    const revision = reviseTimeline({current}, replacement, 120_000);
+    expect(getGuideListing(revision, 120_000)).toMatchObject({
+      nextAtMs: 181_000, next: {segment: {mediaId: "premiere"}, sourceTimeMs: 0}
+    });
+    const retimed = retimeBreaks({current}, compileSchedule("guide", [movie, short], [], "off"), 50_000);
+    expect(getGuideListing(retimed, 60_000)).toMatchObject({
+      live: {segment: {kind: "commercial"}}, nextAtMs: 71_000, next: {segment: {mediaId: "movie"}, sourceTimeMs: 40_000}
+    });
   });
 });
 

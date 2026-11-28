@@ -7,6 +7,7 @@ import {demoPrograms} from "./demoPrograms";
 
 export interface Media extends Program {
   title: string;
+  youtubeId?: string;
   url?: string;
   poster?: string;
   path?: string;
@@ -26,9 +27,12 @@ export interface Station {
   mode: BreakMode;
   breakInterval: BreakInterval;
   timeline: Timeline;
+  youtube?: {url: string; refreshedAt: number; unavailable?: boolean};
 }
 
 export type BreakSettings = Pick<Station, "mode" | "breakInterval">;
+export type Channel = Pick<Station, "id" | "number" | "name">;
+export const guideChannel: Channel = {id: "guide", number: 1, name: "TV Guide"};
 
 export interface AllChannelInterval {
   id: string;
@@ -47,7 +51,7 @@ export interface Catalog {
   allChannelInterval?: AllChannelInterval;
 }
 
-export type StationGroup = {id: string; name: string; programs: Media[]};
+export type StationGroup = {id: string; name: string; programs: Media[]; youtube?: Station["youtube"]};
 
 export const standardSpots: Media[] = commercials.map(spot => ({...spot, id: "spot/" + spot.id}));
 export const stationNumber = (n: number) => String(n).padStart(2, "0");
@@ -67,7 +71,7 @@ export function buildCatalog(id: string, name: string, groups: StationGroup[], a
   const stations = groups.filter(g => g.programs.length).map((group, i) => {
     const old = previous?.stations.find(st => st.id === group.id);
     for (const program of group.programs) media[program.id] = program;
-    const mode = old?.mode ?? "mixed";
+    const mode = group.youtube ? "off" : old?.mode ?? "mixed";
     const breakInterval = breakIntervals.find(value => value === old?.breakInterval) ?? allChannelInterval?.interval ?? "auto";
     const proposed = scheduleFor(id + "/" + group.id, group.programs, ads, mode, breakInterval);
     const fraction = demoStart === undefined ? 0.12 + (stableHash(group.id) % 54) / 100 : 0.12 + (i % 3) * 0.1;
@@ -79,13 +83,14 @@ export function buildCatalog(id: string, name: string, groups: StationGroup[], a
       if (!media[segment.mediaId] && oldMedia) media[segment.mediaId] = oldMedia;
     }
     numbers[group.id] ??= ++largest;
-    return {id: group.id, name: group.name, number: numbers[group.id], mode, breakInterval, timeline,
+    return {id: group.id, name: group.name, number: numbers[group.id], mode, breakInterval, timeline, youtube: group.youtube,
       programIds: group.programs.map(p => p.id)};
   }).sort((a, b) => a.number - b.number);
   return {id, name, media, stations, numbers, adIds: ads.map(ad => ad.id), issues, allChannelInterval};
 }
 
 function updateStationBreaks(catalog: Catalog, station: Station, changes: Partial<BreakSettings>, now: number): Station {
+  if (station.youtube) return station;
   const mode = changes.mode ?? station.mode;
   const breakInterval = changes.breakInterval ?? station.breakInterval ?? "auto";
   if (mode === station.mode && breakInterval === station.breakInterval) return station;
