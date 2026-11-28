@@ -1,0 +1,262 @@
+import {expect, test, type Page} from "@playwright/test";
+import {copyFile, mkdir, mkdtemp, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {basename, dirname, join, resolve} from "node:path";
+import type {Schedule} from "../packages/schedule/src/index";
+
+const start = Date.UTC(2025, 5, 1, 20);
+const clips = resolve("apps/web/public");
+
+async function expectPlayback(page: Page, asset: string, offset: number) {
+  await expect.poll(() => page.locator("video").evaluate((video: HTMLVideoElement, {asset, offset}) =>
+    !video.paused && video.readyState >= 2 && video.currentSrc.includes(asset) &&
+    Math.abs(video.currentTime - offset) < 2.5, {asset, offset})).toBe(true);
+}
+
+async function menu(page: Page) {
+  await page.getByRole("button", {name:"Television menu", exact:true}).click();
+  return page.getByRole("dialog", {name:"Television menu"});
+}
+
+test("the lone TV joins a live break after tuning away and resumes the program automatically", async ({page}) => {
+  await page.clock.install({time: start});
+  await page.goto("/");
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByRole("heading")).toHaveCount(0);
+  await expectPlayback(page, "grand-canyon.mp4", 12);
+  const born = await page.evaluate(() => Number(localStorage.getItem("rabbit-ears.sample-start")));
+  const adStart = born + 96_000 - 11_520;
+  await page.getByRole("button", {name:"Next channel", exact:true}).click();
+  await expectPlayback(page, "apollo-11.mp4", 23);
+  await page.clock.setSystemTime(adStart + 7_000);
+  await page.getByRole("button", {name:"Previous channel", exact:true}).click();
+  await expectPlayback(page, "/commercials/", 7);
+  const duration = await page.locator("video").evaluate((v: HTMLVideoElement) => v.duration);
+  await page.clock.setSystemTime(adStart + duration * 1000 - 1200);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  await expectPlayback(page, "grand-canyon.mp4", 1);
+  await page.getByRole("button", {name:"POWER", exact:true}).click();
+  await expect(page.locator("video")).toHaveCount(0);
+  await page.clock.setSystemTime(adStart + duration * 1000 + 18_000);
+  await page.getByRole("button", {name:"POWER", exact:true}).click();
+  await expectPlayback(page, "grand-canyon.mp4", 18);
+  await page.reload();
+  await expectPlayback(page, "grand-canyon.mp4", 18);
+});
+
+test("the TV reads a folder in place and reopens it at the live position", async ({page, request}) => {
+  const dir = await mkdtemp(join(tmpdir(), "rabbit-ears-test-"));
+  try {
+    await mkdir(join(dir, "Series"));
+    await mkdir(join(dir, "Commercials", "1980s"), {recursive:true});
+    await Promise.all([
+      copyFile(join(clips, "demo/grand-canyon.mp4"), join(dir, "Feature.mp4")),
+      copyFile(join(clips, "demo/apollo-11.mp4"), join(dir, "Series/Episode 2.mp4")),
+      copyFile(join(clips, "demo/big-buck-bunny.mp4"), join(dir, "Series/Episode 10.mp4")),
+      copyFile(join(clips, "commercials/expo-86.mp4"), join(dir, "Commercials/1980s/Local spot.mp4")),
+      writeFile(join(dir, "Feature.breaks.json"), JSON.stringify({cuePointsMs:[18_000]}))
+    ]);
+    await page.clock.install({time: start});
+    let fileChoosers = 0;
+    page.on("filechooser", () => fileChoosers++);
+    const posts: {url: string; body: string | null}[] = [];
+    page.on("request", req => {
+      if (req.method() === "POST") posts.push({url: req.url(), body: req.postData()});
+    });
+    await page.goto("/");
+    await page.getByRole("button", {name:"Open folder", exact:true}).click();
+    const chooser = page.getByRole("dialog", {name:"Choose a folder"});
+    const path = chooser.getByRole("textbox", {name:"Folder path"});
+    await expect(chooser.getByRole("button", {name:"Use this folder"})).toBeEnabled();
+    await path.fill(dir);
+    await chooser.getByRole("button", {name:"Go", exact:true}).click();
+    await chooser.getByRole("button", {name:"Series", exact:true}).click();
+    await expect(path).toHaveValue(/Series$/);
+    await chooser.getByRole("button", {name:"Parent folder"}).click();
+    await expect(path).not.toHaveValue(/Series$/);
+    await chooser.getByRole("button", {name:"Use this folder"}).click();
+    await expect.poll(() => page.locator("video").getAttribute("aria-label")).toBe("Feature");
+    const mediaUrl = await page.locator("video").evaluate((video: HTMLVideoElement) => video.currentSrc);
+    expect(mediaUrl).toContain("/__rabbit_ears/media/");
+    const range = await request.get(mediaUrl, {headers:{Range:"bytes=16-31"}});
+    expect(range.status()).toBe(206);
+    expect((await range.body()).length).toBe(16);
+    const panel = await menu(page);
+    await expect(panel.getByRole("combobox", {name:"Channel", exact:true}).locator("option")).toHaveText(["02 · Feature", "03 · Series"]);
+    await panel.getByRole("button", {name:"Close menu"}).click();
+    const stored = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("rabbit-ears-local", 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return await new Promise<{schedule:Schedule; episodes:string[]; customSpots:number}>((resolve, reject) => {
+        const read = db.transaction("libraries").objectStore("libraries").get(localStorage.getItem("rabbit-ears.library")!);
+        read.onsuccess = () => {
+          const {catalog} = read.result;
+          resolve({schedule:catalog.stations[0].timeline.current,
+            episodes:catalog.stations[1].programIds.map((id:string) => catalog.media[id].title),
+            customSpots:catalog.adIds.filter((id:string) => catalog.media[id].path).length});
+          db.close();
+        };
+        read.onerror = () => reject(read.error);
+      });
+    });
+    expect(stored.episodes).toEqual(["Episode 2","Episode 10"]);
+    expect(stored.customSpots).toBe(1);
+    const ad = stored.schedule.segments[1];
+    expect(ad.kind).toBe("commercial");
+    const adStart = stored.schedule.epochMs + ad.startMs;
+    await page.clock.setSystemTime(adStart + 5500);
+    await page.getByRole("button", {name:"Next channel", exact:true}).click();
+    await page.getByRole("button", {name:"Previous channel", exact:true}).click();
+    await expectPlayback(page, "", 5.5);
+    await expect(page.locator("video")).not.toHaveAttribute("aria-label", "Feature");
+    await page.clock.setSystemTime(adStart + ad.durationMs + 3000);
+    await page.reload();
+    await expect(page.locator("video")).toHaveAttribute("aria-label", "Feature");
+    await expectPlayback(page, "/__rabbit_ears/media/", 21);
+    expect(fileChoosers).toBe(0);
+    await expect(page.locator('input[type=file]')).toHaveCount(0);
+    expect(posts.length).toBeGreaterThan(1);
+    for (const post of posts) {
+      expect(post.url).toMatch(/\/__rabbit_ears\/(folders|library)$/);
+      expect(Object.keys(JSON.parse(post.body!)).every(key => key === "path")).toBe(true);
+    }
+    const original = await page.evaluateHandle(() => document.querySelector("video")!);
+    const position = await original.evaluate(v => {
+      v.addEventListener("loadstart", () => { v.dataset.reloaded = "yes"; }, {once:true});
+      return v.currentTime;
+    });
+    const rescanned = await menu(page);
+    await copyFile(join(clips, "demo/apollo-11.mp4"), join(dir, "New channel.mp4"));
+    await mkdir(join(dir, "Series", "Season 2"));
+    await copyFile(join(clips, "demo/big-buck-bunny.mp4"), join(dir, "Series", "Season 2", "Episode 11.mp4"));
+    await expect(rescanned.getByRole("combobox", {name:"Channel"}).locator("option"))
+      .toHaveText(["02 · Feature", "03 · Series", "04 · New channel"], {timeout: 12_000});
+    expect(await original.evaluate(v => v.isConnected && !v.paused && !v.dataset.reloaded)).toBe(true);
+    expect(await original.evaluate(v => v.currentTime)).toBeGreaterThan(position);
+    await rescanned.getByRole("combobox", {name:"Channel"}).selectOption({label:"03 · Series"});
+    await expect((await menu(page)).getByText("New rotation starts with the next program.")).toBeVisible();
+  } finally { await rm(dir, {recursive:true, force:true}); }
+});
+
+test("cabinet menu contains the controls and credits without adding surrounding chrome", async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  await page.goto("/");
+  const panel = await menu(page);
+  await panel.getByRole("combobox", {name:"Commercials", exact:true}).selectOption("1990");
+  await expect(panel.getByText("New rotation starts with the next program.")).toBeVisible();
+  await panel.getByLabel("Scanlines").uncheck();
+  await panel.getByRole("button", {name:"Media credits"}).click();
+  await expect(page.getByRole("heading", {name:"IKEA Catalogue · 1990s"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("canceling a folder choice preserves playback and foreign origins cannot open local directories", async ({page, request}) => {
+  await page.goto("/");
+  await page.getByRole("button", {name:"Open folder", exact:true}).click();
+  const chooser = page.getByRole("dialog", {name:"Choose a folder"});
+  await expect(chooser.getByRole("button", {name:"Use this folder"})).toBeEnabled();
+  await chooser.getByRole("textbox", {name:"Folder path"}).fill(join(tmpdir(), "rabbit-ears-missing-" + Date.now()));
+  await chooser.getByRole("button", {name:"Go", exact:true}).click();
+  await expect(chooser.getByRole("alert")).toContainText("couldn’t be found");
+  await page.keyboard.press("Escape");
+  await expect(chooser).toHaveCount(0);
+  await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon");
+  const forbidden = await request.post("/__rabbit_ears/folders", {data: {path: dirname(clips)}, headers:{Origin:"https://example.org"}});
+  expect(forbidden.status()).toBe(403);
+});
+
+test("a configured startup folder plays straight from disk in the production build", async ({page}) => {
+  await page.goto("http://127.0.0.1:4176");
+  const video = page.locator("video");
+  await expect(video).toHaveAttribute("aria-label", "apollo-11");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+    v.currentSrc.includes("/__rabbit_ears/media/") && !v.paused && v.currentTime > 0)).toBe(true);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const panel = await menu(page);
+  await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option"))
+    .toHaveText(["02 · apollo-11", "03 · big-buck-bunny", "04 · grand-canyon"]);
+  await panel.getByRole("combobox", {name:"Channel"}).selectOption({label:"04 · grand-canyon"});
+  await page.reload();
+  await expect(video).toHaveAttribute("aria-label", "grand-canyon");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc.includes("/__rabbit_ears/media/") && !v.paused)).toBe(true);
+});
+
+test("an initially empty startup folder picks up its first video and later additions", async ({page}) => {
+  // The test server uses the tests directory as its isolated startup library.
+  const dir = await mkdtemp(join(resolve("tests"), "watch-"));
+  const first = join(dir, "First broadcast.mp4");
+  try {
+    const watching = page.waitForResponse(r => r.url().includes("/__rabbit_ears/watch/") && r.status() === 200);
+    await page.goto("/");
+    await watching;
+    await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon");
+    await copyFile(join(clips, "demo/grand-canyon.mp4"), first);
+    await expect(page.locator("video")).toHaveAttribute("aria-label", "First broadcast", {timeout: 12_000});
+    const panel = await menu(page);
+    await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option")).toHaveText(["02 · " + basename(dir)]);
+    await panel.getByRole("button", {name:"Close menu"}).click();
+    await rm(first);
+    await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon", {timeout: 12_000});
+    await copyFile(join(clips, "demo/apollo-11.mp4"), join(dir, "Second broadcast.mp4"));
+    await expect(page.locator("video")).toHaveAttribute("aria-label", "Second broadcast", {timeout: 12_000});
+  } finally { await rm(dir, {recursive:true, force:true}); }
+});
+
+test("a dropped 22-minute episode airs a midpoint commercial and resumes at minute 11", async ({page}) => {
+  const dir = await mkdtemp(join(resolve("tests"), "auto-breaks-"));
+  try {
+    await page.clock.install({time: start});
+    await page.goto("/");
+    // The fixture is a 22-minute silent color frame. Only the copied MP4 enters the watched lineup.
+    await copyFile(resolve("tests/fixtures/22-minute-episode.mp4.fixture"), join(dir, "Evening show.mp4"));
+    const video = page.locator("video");
+    await expect(video).toHaveAttribute("aria-label", "Evening show", {timeout: 12_000});
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+      !v.paused && v.duration === 1320 && v.currentTime > 0 && v.currentTime < 660)).toBe(true);
+    const untilBreak = await video.evaluate((v: HTMLVideoElement) => (660 - v.currentTime) * 1000);
+    await page.clock.fastForward(Math.round(untilBreak) + 2000);
+    await expectPlayback(page, "/commercials/", 2);
+    const remainingAd = await video.evaluate((v: HTMLVideoElement) => (v.duration - v.currentTime) * 1000);
+    await page.clock.fastForward(Math.round(remainingAd) + 2000);
+    await expectPlayback(page, "/__rabbit_ears/media/", 662);
+    await expect(video).toHaveAttribute("aria-label", "Evening show");
+  } finally { await rm(dir, {recursive:true, force:true}); }
+});
+
+test("an audible TV silences its player on hide and page exit, then rejoins live", async ({page}) => {
+  await page.clock.install({time: start});
+  await page.goto("/");
+  await expectPlayback(page, "grand-canyon.mp4", 12);
+  await page.getByRole("button", {name:"Unmute", exact:true}).click();
+  const video = page.locator("video");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && !v.muted)).toBe(true);
+  const stopped = await page.evaluate(() => {
+    const v = document.querySelector("video")!;
+    Object.defineProperty(document, "hidden", {configurable: true, value: true});
+    document.dispatchEvent(new Event("visibilitychange"));
+    return v.paused && v.muted;
+  });
+  expect(stopped).toBe(true);
+  await page.clock.fastForward(90_000);
+  await expect(video).toHaveCount(0);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expectPlayback(page, "/commercials/", 5.5);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false);
+  await page.evaluate(() => {
+    const v = document.querySelector("video")!;
+    window.addEventListener("pagehide", () => sessionStorage.setItem("audio-at-exit", JSON.stringify([v.paused, v.muted])), {once:true});
+  });
+  await page.goto("about:blank");
+  await page.goBack();
+  expect(await page.evaluate(() => sessionStorage.getItem("audio-at-exit"))).toBe("[true,true]");
+});
