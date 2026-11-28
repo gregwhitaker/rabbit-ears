@@ -1,15 +1,26 @@
-import {useEffect, useRef, type CSSProperties, type ReactNode} from "react";
+import {useEffect, useRef, type MouseEvent, type ReactNode} from "react";
 import {FolderOpen, Menu, Minus, Plus, Power, Volume2, VolumeX} from "lucide-react";
 import {stationNumber} from "./catalog";
 
 interface Props {
-  children: ReactNode; number: number; on: boolean; muted: boolean; volume: number;
+  children: ReactNode; number: number; dialIndex: number; channelCount: number; on: boolean; muted: boolean; volume: number;
   tune: (step: number) => void; power: () => void; mute: () => void; setVolume: (n: number) => void;
   openFolder: () => void; menu: () => void; menuOpen: boolean;
 }
 
-export function Cabinet({children, number, on, muted, volume, tune, power, mute, setVolume, openFolder, menu, menuOpen}: Props) {
+export function Cabinet({children, number, dialIndex, channelCount, on, muted, volume, tune, power, mute, setVolume, openFolder, menu, menuOpen}: Props) {
   const dial = useRef<HTMLButtonElement>(null);
+  const angle = (dialIndex - 2) * 360 / channelCount - 39;
+  // A rotation matrix lets CSS animate the short arc when the channel list wraps.
+  const gripTransform = new DOMMatrix().rotate(angle).toString();
+
+  function clickDial(event: MouseEvent<HTMLButtonElement>) {
+    const {left, width} = event.currentTarget.getBoundingClientRect();
+    // Keyboard activation has no click position and advances the dial.
+    const leftHalf = event.detail > 0 && event.clientX < left + width / 2;
+    tune(leftHalf ? -1 : 1);
+  }
+
   useEffect(() => {
     const el = dial.current;
     if (!el) return;
@@ -32,9 +43,10 @@ export function Cabinet({children, number, on, muted, volume, tune, power, mute,
           <div className="dial-label">CHANNEL</div>
           <output className={"channel-window" + (on ? "" : " dark")}>{on ? stationNumber(number) : "– –"}</output>
           <div className="dial-ring">
-            <button ref={dial} className="dial" onClick={() => tune(1)}
-              aria-label="Turn channel dial" title="Click or scroll to tune"
-              style={{"--turn": ((number - 2) * 27 - 39) + "deg"} as CSSProperties}><span/></button>
+            <button ref={dial} className="dial" onClick={clickDial} aria-label="Turn channel dial"
+              title="Click the left half for the previous channel or the right half for the next. Scroll to tune.">
+              <span style={{transform: gripTransform}}/>
+            </button>
           </div>
           <div className="rocker">
             <button aria-label="Previous channel" title="Previous channel" onClick={() => tune(-1)}><Minus/></button>

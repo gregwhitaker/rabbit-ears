@@ -234,7 +234,7 @@ export function App() {
         if (input.files) void lib.fromFiles(input.files);
         input.value = "";
       }}/>}
-    <Cabinet number={channel.number} on={on} muted={muted} volume={volume} tune={tune}
+    <Cabinet number={channel.number} dialIndex={dialIndex} channelCount={dial.length} on={on} muted={muted} volume={volume} tune={tune}
       power={() => power(!on)} mute={mute} setVolume={adjustVolume}
       openFolder={() => {setMenuChannelId(undefined); power(true); void lib.choose();}}
       menuOpen={on && menuOpen} menu={() => {lib.closeBrowser(); if (on && menuOpen) closeMenu(); else {power(true); setMenuChannelId(channel.id);}}}>
