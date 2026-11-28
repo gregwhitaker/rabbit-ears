@@ -148,6 +148,8 @@ test("cabinet menu contains the controls and credits without adding surrounding 
   const panel = await menu(page);
   await panel.getByRole("combobox", {name:"Commercials", exact:true}).selectOption("1990");
   await expect(panel.getByText("New rotation starts with the next program.")).toBeVisible();
+  await panel.getByRole("combobox", {name:"Commercials", exact:true}).selectOption("off");
+  await expect(panel.getByLabel("Break interval")).toBeDisabled();
   await panel.getByLabel("Scanlines").uncheck();
   await panel.getByRole("button", {name:"Media credits"}).click();
   await expect(page.getByRole("heading", {name:"IKEA Catalogue · 1990s"})).toBeVisible();
@@ -188,6 +190,42 @@ test("a configured startup folder plays straight from disk in the production bui
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc.includes("/__rabbit_ears/media/") && !v.paused)).toBe(true);
 });
 
+test("the TV menu spaces breaks in a short disk video and remembers the interval per channel", async ({page}) => {
+  await page.clock.install({time: start});
+  await page.goto("http://127.0.0.1:4176");
+  const video = page.locator("video");
+  await expect(video).toHaveAttribute("aria-label", "apollo-11");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+  const panel = await menu(page);
+  const interval = panel.getByLabel("Break interval");
+  await expect(interval).toHaveValue("auto");
+  const position = await video.evaluate((v: HTMLVideoElement) => {
+    v.addEventListener("loadstart", () => { v.dataset.reloaded = "yes"; }, {once: true});
+    return v.currentTime;
+  });
+  await interval.selectOption({label: "Every 5 seconds"});
+  await expectPlayback(page, "/__rabbit_ears/media/", position);
+  expect(await video.getAttribute("data-reloaded")).toBeNull();
+
+  const programTime = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  const nextCut = (Math.floor(programTime / 5) + 1) * 5;
+  await page.clock.fastForward(Math.round((nextCut - programTime) * 1000) + 1500);
+  await expectPlayback(page, "/commercials/", 1.5);
+  const commercial = await video.evaluate((v: HTMLVideoElement) => v.currentSrc);
+  await interval.selectOption({label: "Every 30 seconds"});
+  await expect(panel.getByText("New interval starts after this break.")).toBeVisible();
+  await page.reload();
+  await expectPlayback(page, commercial, 2);
+  const remaining = await video.evaluate((v: HTMLVideoElement) => (v.duration - v.currentTime) * 1000);
+  await page.clock.fastForward(Math.round(remaining) + 1200);
+  await expectPlayback(page, "/__rabbit_ears/media/", nextCut + 1.2);
+  await expect(video).toHaveAttribute("aria-label", "apollo-11");
+  const restored = await menu(page);
+  await expect(restored.getByLabel("Break interval")).toHaveValue("30");
+  await restored.getByRole("combobox", {name:"Channel", exact:true}).selectOption({label:"03 · big-buck-bunny"});
+  await expect((await menu(page)).getByLabel("Break interval")).toHaveValue("auto");
+});
+
 test("an initially empty startup folder picks up its first video and later additions", async ({page}) => {
   // The test server uses the tests directory as its isolated startup library.
   const dir = await mkdtemp(join(resolve("tests"), "watch-"));
@@ -197,6 +235,9 @@ test("an initially empty startup folder picks up its first video and later addit
     await page.goto("/");
     await watching;
     await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon");
+    const samples = await menu(page);
+    await samples.getByLabel("Break interval").selectOption("120");
+    await samples.getByRole("button", {name:"Close menu"}).click();
     await copyFile(join(clips, "demo/grand-canyon.mp4"), first);
     await expect(page.locator("video")).toHaveAttribute("aria-label", "First broadcast", {timeout: 12_000});
     const panel = await menu(page);
@@ -204,6 +245,9 @@ test("an initially empty startup folder picks up its first video and later addit
     await panel.getByRole("button", {name:"Close menu"}).click();
     await rm(first);
     await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon", {timeout: 12_000});
+    const fallback = await menu(page);
+    await expect(fallback.getByLabel("Break interval")).toHaveValue("120");
+    await fallback.getByRole("button", {name:"Close menu"}).click();
     await copyFile(join(clips, "demo/apollo-11.mp4"), join(dir, "Second broadcast.mp4"));
     await expect(page.locator("video")).toHaveAttribute("aria-label", "Second broadcast", {timeout: 12_000});
   } finally { await rm(dir, {recursive:true, force:true}); }

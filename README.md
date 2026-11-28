@@ -42,3 +42,7 @@ npm run test:browser
 ```
 
 Use `npm run preview` to run the production build with the same local folder reader.
+
+## License
+
+Rabbit Ears source code is licensed under the [Apache License 2.0](LICENSE). For the sources and reuse terms of the bundled demo videos and commercials, see **Media credits** in the TV menu.
