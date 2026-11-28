@@ -113,6 +113,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .menu-field { padding: .5em 0; border-bottom: 1px solid #3c4a3c; }
 .menu-field select { max-width: 68%; min-width: 40%; font-size: .93em; border: 1px solid #687761; border-radius: 3px; padding: .26em .45em; color: #e3ebd8; background: #263427; }
 .menu-field input { width: 1.05em; height: 1.05em; accent-color: #b9cea1; }
+.interval-control { border-bottom: 1px solid #3c4a3c; padding-bottom: .3em; }
+.interval-control .menu-field { border: 0; padding-bottom: .1em; }
+.interval-control .menu-link { display: block; margin-left: auto; min-height: 24px; font-size: .86em; }
 .menu-note { display: block; padding: .3em 0; color: #b2c0a6; }
 .menu-links { display: flex; flex-wrap: wrap; align-items: center; gap: .4em 1em; margin-top: .9em; }
 .menu-links button,.menu-link,.screen-menu a { color: #e4c493; text-decoration: underline; text-underline-offset: 3px; }

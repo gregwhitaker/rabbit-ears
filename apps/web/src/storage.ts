@@ -1,4 +1,5 @@
-import type {Catalog} from "./catalog";
+import {breakIntervals, type BreakInterval} from "@rabbit-ears/schedule";
+import type {AllChannelInterval, Catalog} from "./catalog";
 
 export type Directory = FileSystemDirectoryHandle & {
   values(): AsyncIterable<FileSystemFileHandle | Directory>;
@@ -54,4 +55,21 @@ export function preference(key: string): string | null {
 
 export function savePreference(key: string, value: string) {
   try { localStorage.setItem("rabbit-ears." + key, value); } catch { /* A session can run without storage. */ }
+}
+
+const intervalKey = "all-channel-interval";
+
+export function readAllChannelInterval(): AllChannelInterval | undefined {
+  try {
+    const saved = JSON.parse(preference(intervalKey) ?? "null");
+    if (saved && typeof saved.id === "string" && Number.isFinite(saved.appliedAtMs) && breakIntervals.includes(saved.interval)) {
+      return saved;
+    }
+  } catch { /* Ignore an unreadable preference. */ }
+}
+
+export function saveAllChannelInterval(interval: BreakInterval): AllChannelInterval {
+  const setting = {id: crypto.randomUUID(), appliedAtMs: Date.now(), interval};
+  savePreference(intervalKey, JSON.stringify(setting));
+  return setting;
 }

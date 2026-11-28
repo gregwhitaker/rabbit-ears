@@ -2,6 +2,8 @@
 
 A browser television for videos on your computer. Each channel follows a wall-clock schedule, including its commercial breaks. Tuning back, reloading, or switching the set off and on takes you to the current broadcast.
 
+![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)
+
 ## Run locally
 
 ```sh
@@ -25,6 +27,7 @@ A folder selected on the cabinet takes precedence over the startup folder. New c
 - The built-in rotation has 15 archival commercials, with four from the 1970s, four from the 1980s, and seven from the 1990s. Choose a decade or turn breaks off for the current channel in **MENU**. Credits are under **Media credits**.
 - To include your own spots, put them under `Commercials/1970s/`, `Commercials/1980s/`, or `Commercials/1990s/` in your video folder.
 - In **MENU → Break interval**, choose how often commercials interrupt the current channel. Try **Every 5 seconds** on a short video, or pick a longer interval up to 30 minutes. The interval counts only time in the video. Changing it keeps your place, and any commercial break already playing finishes. The TV remembers the setting for each channel.
+- Choose **Apply to all channels** beneath the interval to use it across the TV. New channels you add inherit it too. Each channel keeps its commercial decade or **Off** setting, and you can still adjust one channel afterward.
 - **Automatic (20 min+)** is the default. Videos at least 20 minutes long get evenly spaced breaks in blocks of roughly 15 minutes. A 22-minute episode breaks at minute 11, and a 45-minute show breaks at minutes 15 and 30.
 - A cue file takes precedence over the channel’s interval for that video. To choose exact times, place `Feature.breaks.json` beside `Feature.mp4`. For example, `{"cuePointsMs":[720000]}` sets a single break at minute 12. An empty list (`{"cuePointsMs":[]}`) keeps that program’s commercials between airings.
 

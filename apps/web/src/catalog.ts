@@ -30,6 +30,12 @@ export interface Station {
 
 export type BreakSettings = Pick<Station, "mode" | "breakInterval">;
 
+export interface AllChannelInterval {
+  id: string;
+  interval: BreakInterval;
+  appliedAtMs: number;
+}
+
 export interface Catalog {
   id: string;
   name: string;
@@ -38,6 +44,7 @@ export interface Catalog {
   adIds: string[];
   numbers: Record<string, number>;
   issues: string[];
+  allChannelInterval?: AllChannelInterval;
 }
 
 export type StationGroup = {id: string; name: string; programs: Media[]};
@@ -51,8 +58,9 @@ function scheduleFor(key: string, programs: Media[], ads: Media[], mode: BreakMo
 }
 
 export function buildCatalog(id: string, name: string, groups: StationGroup[], ads: Media[],
-  previous?: Catalog, issues: string[] = [], demoStart?: number): Catalog {
+  previous?: Catalog, issues: string[] = [], demoStart?: number, allChannelInterval = previous?.allChannelInterval): Catalog {
   const now = Date.now();
+  if (previous) previous = applyAllChannelInterval(previous, allChannelInterval);
   const media: Record<string, Media> = Object.fromEntries(ads.map(ad => [ad.id, ad]));
   const numbers = {...previous?.numbers};
   let largest = Object.values(numbers).reduce((max, n) => Math.max(max, n), 1);
@@ -60,7 +68,7 @@ export function buildCatalog(id: string, name: string, groups: StationGroup[], a
     const old = previous?.stations.find(st => st.id === group.id);
     for (const program of group.programs) media[program.id] = program;
     const mode = old?.mode ?? "mixed";
-    const breakInterval = breakIntervals.find(value => value === old?.breakInterval) ?? "auto";
+    const breakInterval = breakIntervals.find(value => value === old?.breakInterval) ?? allChannelInterval?.interval ?? "auto";
     const proposed = scheduleFor(id + "/" + group.id, group.programs, ads, mode, breakInterval);
     const fraction = demoStart === undefined ? 0.12 + (stableHash(group.id) % 54) / 100 : 0.12 + (i % 3) * 0.1;
     const epochMs = (demoStart ?? now) - Math.floor(proposed.segments[0].durationMs * fraction);
@@ -74,24 +82,36 @@ export function buildCatalog(id: string, name: string, groups: StationGroup[], a
     return {id: group.id, name: group.name, number: numbers[group.id], mode, breakInterval, timeline,
       programIds: group.programs.map(p => p.id)};
   }).sort((a, b) => a.number - b.number);
-  return {id, name, media, stations, numbers, adIds: ads.map(ad => ad.id), issues};
+  return {id, name, media, stations, numbers, adIds: ads.map(ad => ad.id), issues, allChannelInterval};
+}
+
+function updateStationBreaks(catalog: Catalog, station: Station, changes: Partial<BreakSettings>, now: number): Station {
+  const mode = changes.mode ?? station.mode;
+  const breakInterval = changes.breakInterval ?? station.breakInterval ?? "auto";
+  if (mode === station.mode && breakInterval === station.breakInterval) return station;
+  const list = station.programIds.map(id => catalog.media[id]);
+  const schedule = scheduleFor(catalog.id + "/" + station.id, list, catalog.adIds.map(id => catalog.media[id]), mode, breakInterval);
+  const timeline = mode === station.mode ? retimeBreaks(station.timeline, schedule, now)
+    : reviseTimeline(station.timeline, schedule, now);
+  return {...station, mode, breakInterval, timeline};
 }
 
 export function setBreakSettings(catalog: Catalog, stationId: string, changes: Partial<BreakSettings>): Catalog {
   const station = catalog.stations.find(st => st.id === stationId);
   if (!station) return catalog;
-  const mode = changes.mode ?? station.mode;
-  const breakInterval = changes.breakInterval ?? station.breakInterval ?? "auto";
-  if (mode === station.mode && breakInterval === station.breakInterval) return catalog;
-  const list = station.programIds.map(id => catalog.media[id]);
-  const schedule = scheduleFor(catalog.id + "/" + station.id, list, catalog.adIds.map(id => catalog.media[id]), mode, breakInterval);
-  const timeline = mode === station.mode ? retimeBreaks(station.timeline, schedule, Date.now())
-    : reviseTimeline(station.timeline, schedule, Date.now());
-  const updated = {...station, mode, breakInterval, timeline};
+  const updated = updateStationBreaks(catalog, station, changes, Date.now());
+  if (updated === station) return catalog;
   return {...catalog, stations: catalog.stations.map(st => st.id === station.id ? updated : st)};
 }
 
-export function sampleCatalog(startMs: number, previous?: Catalog): Catalog {
+export function applyAllChannelInterval(catalog: Catalog, setting?: AllChannelInterval): Catalog {
+  // A folder may have been closed when this was applied. Replay the change once, at its broadcast time.
+  if (!setting || catalog.allChannelInterval?.id === setting.id) return catalog;
+  const stations = catalog.stations.map(st => updateStationBreaks(catalog, st, {breakInterval: setting.interval}, setting.appliedAtMs));
+  return {...catalog, stations, allChannelInterval: setting};
+}
+
+export function sampleCatalog(startMs: number, previous?: Catalog, allChannelInterval?: AllChannelInterval): Catalog {
   const groups = new Map<string, StationGroup>();
   for (const item of demoPrograms) {
     const id = "sample/" + item.id;
@@ -99,5 +119,5 @@ export function sampleCatalog(startMs: number, previous?: Catalog): Catalog {
     group.programs.push({...item, id});
     groups.set(item.channel, group);
   }
-  return buildCatalog("sample", "Sample lineup", [...groups.values()], standardSpots, previous, [], startMs);
+  return buildCatalog("sample", "Sample lineup", [...groups.values()], standardSpots, previous, [], startMs, allChannelInterval);
 }

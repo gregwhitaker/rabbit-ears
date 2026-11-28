@@ -149,6 +149,7 @@ export function App() {
         }}/>}
         {menuOpen && <TvMenu station={station} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
           select={st => {select(st); closeMenu();}} changeBreaks={settings => {lib.changeBreaks(station.id, settings); refresh();}}
+          setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
           changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}
           fullscreen={() => {closeMenu(); void fullscreen();}} samples={() => {closeMenu(); void lib.useSamples();}}
           rescan={() => {closeMenu(); void lib.reconnect();}} />}

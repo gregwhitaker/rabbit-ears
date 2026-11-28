@@ -1,9 +1,11 @@
 import {useEffect, useRef, useState} from "react";
-import {buildCatalog, sampleCatalog, setBreakSettings, type BreakSettings} from "./catalog";
+import type {BreakInterval} from "@rabbit-ears/schedule";
+import {applyAllChannelInterval, buildCatalog, sampleCatalog, setBreakSettings, type BreakSettings} from "./catalog";
 import {localFolderId, scanFolder, walkDirectory, type LocalMedia} from "./folder";
 import {observeFolder, type FolderSelection, type ReadFolder} from "./observeFolder";
 import {readDiskLibrary} from "./disk";
-import {preference, readLibrary, savePreference, storeLibrary, type Directory, type LibraryRecord} from "./storage";
+import {preference, readAllChannelInterval, readLibrary, saveAllChannelInterval, savePreference, storeLibrary,
+  type Directory, type LibraryRecord} from "./storage";
 
 interface Source extends LibraryRecord {
   files: Map<string, LocalMedia>;
@@ -26,7 +28,7 @@ const localViewer = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostna
 
 export function useLibrary() {
   const [source, setSource] = useState<Source>(() => ({
-    catalog: sampleCatalog(sampleStart()), files: new Map(), connected: true
+    catalog: sampleCatalog(sampleStart(), undefined, readAllChannelInterval()), files: new Map(), connected: true
   }));
   const latest = useRef(source);
   const samples = useRef(source.catalog);
@@ -98,8 +100,9 @@ export function useLibrary() {
       }, selection.issues?.slice());
       signal.throwIfAborted();
       const current = latest.current;
+      const allChannelInterval = current.catalog.allChannelInterval;
       const catalog = buildCatalog(id, name, result.groups, result.ads,
-        current.catalog.id === id ? current.catalog : previous?.catalog, result.issues);
+        current.catalog.id === id ? current.catalog : previous?.catalog, result.issues, undefined, allChannelInterval);
       // Directory handles produce new File objects even for unchanged videos.
       if (handle && current.catalog.id === id) {
         for (const [key, source] of current.files) {
@@ -107,7 +110,7 @@ export function useLibrary() {
         }
       }
       const waiting = !catalog.stations.length;
-      const display = waiting ? samples.current : catalog;
+      const display = waiting ? applyAllChannelInterval(samples.current, allChannelInterval) : catalog;
       commit({catalog: display, files: result.files, folderId: id, handle, diskPath, automatic, connected: true}, true, catalog);
       if (first || current.catalog.id === "sample" || !current.connected) {
         const count = catalog.issues.length;
@@ -160,7 +163,7 @@ export function useLibrary() {
     if (!signal.aborted) {
       following.current?.abort();
       following.current = null;
-      commit({catalog: sampleCatalog(sampleStart(), saved?.catalog), files: new Map(), connected: true});
+      commit({catalog: sampleCatalog(sampleStart(), saved?.catalog, latest.current.catalog.allChannelInterval), files: new Map(), connected: true});
     }
   }
 
@@ -172,7 +175,7 @@ export function useLibrary() {
       const saved = await readLibrary("sample");
       if (signal.aborted) return;
       if (saved && samples.current === initialSamples) {
-        commit({catalog: sampleCatalog(sampleStart(), saved.catalog), files: new Map(), connected: true}, false);
+        commit({catalog: sampleCatalog(sampleStart(), saved.catalog, latest.current.catalog.allChannelInterval), files: new Map(), connected: true}, false);
       }
       if (localViewer && (!selected || selected === "default")) {
         await fromDisk(undefined, true, true);
@@ -186,7 +189,10 @@ export function useLibrary() {
         if (id.startsWith("disk/")) await fromDisk(id.slice(5), false, true);
         return;
       }
-      if (record.catalog.stations.length) commit({...record, folderId: id, files: new Map(), connected: false}, false);
+      if (record.catalog.stations.length) {
+        const catalog = applyAllChannelInterval(record.catalog, latest.current.catalog.allChannelInterval);
+        commit({...record, catalog, folderId: id, files: new Map(), connected: false}, false);
+      }
       if (record.diskPath) { await fromDisk(record.diskPath, false, true); return; }
       try {
         if (record.handle && await record.handle.queryPermission({mode: "read"}) === "granted" && !signal.aborted) {
@@ -203,6 +209,11 @@ export function useLibrary() {
     const catalog = setBreakSettings(current.catalog, stationId, changes);
     if (catalog !== current.catalog) commit({...current, catalog});
   }
+  function setIntervalForAll(interval: BreakInterval) {
+    const current = latest.current;
+    const catalog = applyAllChannelInterval(current.catalog, saveAllChannelInterval(interval));
+    commit({...current, catalog});
+  }
   return {source, busy, notice, browsing, closeBrowser: () => setBrowsing(false), fromDisk, clearNotice: () => setNotice(""),
-    choose, reconnect, useSamples, changeBreaks};
+    choose, reconnect, useSamples, changeBreaks, setIntervalForAll};
 }

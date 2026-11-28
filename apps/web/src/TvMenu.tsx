@@ -6,6 +6,7 @@ import {stationNumber, type BreakSettings, type Catalog, type Station} from "./c
 interface Props {
   station: Station; catalog: Catalog; now: number; scanlines: boolean; full: boolean; hasFolder: boolean;
   close: () => void; select: (station: Station) => void; changeBreaks: (settings: Partial<BreakSettings>) => void;
+  setIntervalForAll: (interval: BreakInterval) => void;
   changeScanlines: (value: boolean) => void; fullscreen: () => void; samples: () => void; rescan: () => void;
 }
 const modes: [BreakMode, string][] = [
@@ -18,13 +19,15 @@ function intervalLabel(interval: BreakInterval) {
   return interval === 60 ? "Every minute" : `Every ${interval / 60} minutes`;
 }
 
-export function TvMenu({station, catalog, now, scanlines, full, hasFolder, close, select, changeBreaks,
+export function TvMenu({station, catalog, now, scanlines, full, hasFolder, close, select, changeBreaks, setIntervalForAll,
   changeScanlines, fullscreen, samples, rescan}: Props) {
   const [credits, setCredits] = useState(false);
+  const [appliedToAll, setAppliedToAll] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { closeButton.current?.focus(); }, []);
   const ids = [...new Set([...catalog.stations.flatMap(st => st.programIds), ...catalog.adIds])];
   const pendingAt = station.timeline.pendingAtMs ?? station.timeline.pending?.epochMs;
+  const interval = station.breakInterval ?? "auto";
   return <section role="dialog" aria-label={credits ? "Media credits" : "Television menu"} className="screen-menu">
     <div className="menu-head"><h1>{credits ? "Media credits" : "Television menu"}</h1>
       <button ref={closeButton} onClick={close} aria-label="Close menu"><X size={19}/></button></div>
@@ -46,14 +49,19 @@ export function TvMenu({station, catalog, now, scanlines, full, hasFolder, close
         const choice = modes.find(([value]) => String(value) === e.target.value);
         if (choice) changeBreaks({mode: choice[0]});
       }}>{modes.map(([mode, name]) => <option key={mode} value={String(mode)}>{name}</option>)}</select></label>
-      <label className="menu-field"><span>Break interval</span><select value={station.breakInterval ?? "auto"}
-        disabled={station.mode === "off"} title="Intervals count program playback time. A video's cue file sets its own break times."
-        onChange={e => {
-          const interval = breakIntervals.find(value => String(value) === e.target.value);
-          if (interval !== undefined) changeBreaks({breakInterval: interval});
-        }}>
-        {breakIntervals.map(value => <option key={value} value={value}>{intervalLabel(value)}</option>)}
-      </select></label>
+      <div className="interval-control">
+        <label className="menu-field"><span>Break interval</span><select value={interval}
+          title="Intervals count program playback time. A video's cue file sets its own break times."
+          onChange={e => {
+            const choice = breakIntervals.find(value => String(value) === e.target.value);
+            if (choice !== undefined) { setAppliedToAll(false); changeBreaks({breakInterval: choice}); }
+          }}>
+          {breakIntervals.map(value => <option key={value} value={value}>{intervalLabel(value)}</option>)}
+        </select></label>
+        <button className="menu-link" aria-live="polite" onClick={() => {
+          setIntervalForAll(interval); setAppliedToAll(true);
+        }}>{appliedToAll && catalog.allChannelInterval?.interval === interval ? "Applied to all channels" : "Apply to all channels"}</button>
+      </div>
       {pendingAt !== undefined && pendingAt > now && <small className="menu-note">{station.timeline.pendingAtMs !== undefined
         ? "New interval starts after this break." : "New rotation starts with the next program."}</small>}
       <label className="menu-field"><span>Scanlines</span><input type="checkbox" checked={scanlines}
