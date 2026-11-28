@@ -1,6 +1,8 @@
 import {expect, test} from "@playwright/test";
+import {isDefaultUploadsLookup} from "./defaultUploads";
 
 test("channel 01 follows the live schedule and tunes a listing at its actual broadcast position", async ({page}) => {
+  await page.route(isDefaultUploadsLookup, route => route.abort());
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.clock.install({time: new Date("2025-06-01T20:00:00Z")});
   await page.goto("./");

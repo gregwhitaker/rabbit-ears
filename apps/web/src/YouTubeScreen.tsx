@@ -25,7 +25,7 @@ export function YouTubeScreen({scanlines, ...props}: Props) {
     {props.station.youtube?.unavailable ? <div className="signal-card"><strong>YouTube lineup unavailable</strong>
       <span>Paste the link again to refresh this station.</span>
       <a href={props.station.youtube.url} target="_blank" rel="noreferrer">Open source on YouTube</a></div>
-      : <EmbeddedYouTubeScreen {...props}/>}
+      : <EmbeddedYouTubeScreen key={props.station.youtube?.starter ? "starter" : "uploads"} {...props}/>}
   </div>;
 }
 

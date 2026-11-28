@@ -45,8 +45,5 @@ export function YouTubeImport({add, select, back}: YouTubeImportProps) {
     <div className="menu-form-actions">{busy && <button type="button" className="menu-button" onClick={back}>Cancel</button>}
       <button type="submit" className="menu-button primary" disabled={busy || !link.trim()}>
         {!busy && <Plus aria-hidden="true"/>}{progress || "Add to dial"}</button></div>
-    <small className="youtube-terms">Channel handles use rss2json to find the public feed. Videos play on YouTube.
-      <span><a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a> · <a href="https://policies.google.com/privacy"
-      target="_blank" rel="noreferrer">Google Privacy Policy</a></span></small>
   </form>;
 }

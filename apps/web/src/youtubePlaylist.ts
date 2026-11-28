@@ -47,7 +47,8 @@ function readCuedVideo(player: Player, id: string, signal: AbortSignal, unavaila
   }, signal);
 }
 
-export async function readEmbeddedPlaylist(list: string, signal: AbortSignal, cached?: Catalog["media"], progress?: ImportProgress) {
+export async function readEmbeddedPlaylist(list: string, signal: AbortSignal, cached?: Catalog["media"], progress?: ImportProgress,
+  limit?: number) {
   const api = await loadPlayerAPI();
   signal.throwIfAborted();
   const host = document.createElement("div");
@@ -80,7 +81,8 @@ export async function readEmbeddedPlaylist(list: string, signal: AbortSignal, ca
     }, signal);
     const found = new Map<string, Media | null>();
     const programs: Media[] = [];
-    progress?.(0, ids.length);
+    const total = Math.min(limit ?? ids.length, ids.length);
+    progress?.(0, total);
     for (const [index, id] of ids.entries()) {
       signal.throwIfAborted();
       let item = found.get(id);
@@ -95,7 +97,8 @@ export async function readEmbeddedPlaylist(list: string, signal: AbortSignal, ca
         found.set(id, item);
       }
       if (item) programs.push(item);
-      progress?.(index + 1, ids.length);
+      progress?.(limit ? programs.length : index + 1, total);
+      if (programs.length === limit) break;
     }
     return programs;
   } finally {

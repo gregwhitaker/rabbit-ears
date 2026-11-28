@@ -208,6 +208,7 @@ test("an unanswered location prompt airs Atlanta until the device supplies a pos
   await page.goto("./");
   await page.getByRole("button", {name: "Television menu", exact: true}).click();
   await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption("weather");
+  await page.getByRole("button", {name: "Watch channel 00"}).click();
   const weather = page.getByRole("region", {name: "Retro Weather"});
   await expect(weather.getByText("Finding your location…")).toBeVisible();
   await page.clock.fastForward(10_100);
@@ -231,6 +232,7 @@ test("a failed city lookup leaves the local forecast on air and can recover inde
   await page.getByRole("button", {name: "Television menu", exact: true}).click();
   const failed = page.waitForResponse(response => response.url().startsWith("https://photon.komoot.io/") && response.status() === 503);
   await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption("weather");
+  await page.getByRole("button", {name: "Watch channel 00"}).click();
   await failed;
   const weather = page.getByRole("region", {name: "Retro Weather"});
   await expect(weather.getByRole("heading", {name: "44.98°N · 93.27°W"})).toBeVisible();

@@ -7,7 +7,7 @@ import {readEmbeddedPlaylist} from "./youtubePlaylist";
 import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeStations, youtubeRefreshMs} from "./youtubeCatalog";
 
 vi.mock("./youtubePlaylist", () => ({readEmbeddedPlaylist: vi.fn()}));
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 const channel = "UC" + "z".repeat(22);
 const signal = () => new AbortController().signal;
 
@@ -72,6 +72,29 @@ it("discovers a handle's public uploads without a key and strips tracking parame
   expect(readEmbeddedPlaylist).toHaveBeenCalledOnce();
 });
 
+it("gets the three newest playable Pages uploads with a configured key", async () => {
+  vi.stubEnv("MODE", "pages");
+  const channelId = "UCh8f8vssLddD2PbnU3Ag_Bw";
+  const uploads = "UU" + channelId.slice(2);
+  const page = (ids: string[], nextPageToken: string) => Response.json({
+    items: ids.map(videoId => ({contentDetails: {videoId}})), nextPageToken
+  });
+  const videos = (ids: string[]) => Response.json({items: ids.map(id => ({
+    id, snippet: {title: id}, contentDetails: {duration: "PT1M"}, status: {embeddable: id !== "blocked", privacyStatus: "public"}
+  }))});
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [{id: channelId, snippet: {title: "Cleetus McFarland"},
+      contentDetails: {relatedPlaylists: {uploads}}}]}))
+    .mockResolvedValueOnce(page(["blocked", "newest", "second"], "next"))
+    .mockResolvedValueOnce(videos(["blocked", "newest", "second"]))
+    .mockResolvedValueOnce(page(["third", "older"], "archive"))
+    .mockResolvedValueOnce(videos(["third", "older"]));
+  vi.stubGlobal("fetch", fetch);
+  const group = await fetchYouTubeGroup(channelId, "test", signal());
+  expect(group.programs.map(video => video.youtubeId)).toEqual(["newest", "second", "third"]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
 it("rejects inaccessible playlists and falls back to a public embed when an optional key runs out of quota", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
@@ -131,4 +154,23 @@ it("adds missing Pages stations around existing imports and remembers a removed 
   const removed = reviseYouTubeStations(seeded, local, saved.id);
   expect(seedPagesYouTubeStations(removed, local)).toBe(removed);
   expect(removed.stations.map(st => st.number)).toEqual([6]);
+});
+
+it("refreshes a previously dated starter immediately and keeps its channel number", () => {
+  const local = sampleCatalog(Date.now());
+  const seeded = seedPagesYouTubeStations(undefined, local);
+  const legacy = {...seeded, stations: seeded.stations.map(st => ({
+    ...st, youtube: {url: st.youtube!.url, refreshedAt: Date.now()}
+  }))};
+  const migrated = seedPagesYouTubeStations(legacy, local);
+  expect(expiredLineups(migrated)).toEqual([]);
+  const first = migrated.stations[0];
+  expect(first.youtube).toMatchObject({refreshedAt: 0, starter: true});
+  const group = {id: first.id, name: first.name, youtube: {url: first.youtube!.url, refreshedAt: Date.now()},
+    programs: [{id: "yt/latest", youtubeId: "latest", title: "New upload", durationMs: 60_000}]};
+  const live = reviseYouTubeStations(migrated, local, first.id, group);
+  expect(live.stations[0].number).toBe(first.number);
+  expect(live.stations[0].timeline.pending).toBeUndefined();
+  expect(live.stations[0].timeline.current.segments[0].mediaId).toBe("yt/latest");
+  expect(seedPagesYouTubeStations(live, local)).toBe(live);
 });

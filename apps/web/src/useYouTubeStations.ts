@@ -1,12 +1,13 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import type {Catalog} from "./catalog";
-import {seedPagesYouTubeStations} from "./pagesYouTubeStations";
+import {pagesUploadLimit, seedPagesYouTubeStations} from "./pagesYouTubeStations";
 import {editLibraryCatalog, readLibrary} from "./storage";
 import {fetchYouTubeGroup, YouTubeLineupUnavailable} from "./youtube";
 import type {ImportProgress} from "./youtubePlaylist";
 import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeStations, youtubeLibraryId, youtubeRefreshMs} from "./youtubeCatalog";
 
 const apiKey: string | undefined = import.meta.env.VITE_YOUTUBE_API_KEY?.trim();
+const hourlyCheckMs = 60 * 60_000;
 
 export function useYouTubeStations(local: Catalog) {
   const [saved, setSaved] = useState<Catalog>();
@@ -18,16 +19,24 @@ export function useYouTubeStations(local: Catalog) {
     const controller = new AbortController();
     const {signal} = controller;
     let refreshing = false;
-    const retryAfter = new Map<string, number>();
+    const nextCheck = new Map<string, number>();
     let sessionDefaults: Catalog | undefined;
+    async function editCache(edit: (current?: Catalog) => Catalog) {
+      if (!sessionDefaults) return editLibraryCatalog(youtubeLibraryId, edit);
+      sessionDefaults = edit(sessionDefaults);
+      return sessionDefaults;
+    }
     async function refresh() {
       if (refreshing || document.hidden) return;
       refreshing = true;
+      const checkedAt = Date.now();
       try {
         let cache = (await readLibrary(youtubeLibraryId))?.catalog;
+        if (cache) sessionDefaults = undefined;
+        cache ??= sessionDefaults;
         if (import.meta.env.MODE === "pages") {
           const seed = (current?: Catalog) => seedPagesYouTubeStations(current, localRef.current);
-          const seeded = seed(cache ?? sessionDefaults);
+          const seeded = seed(cache);
           if (seeded !== cache) {
             // Recheck the saved numbers in the transaction in case another tab just edited the dial.
             cache = await editLibraryCatalog(youtubeLibraryId, seed).catch(() => {
@@ -39,7 +48,7 @@ export function useYouTubeStations(local: Catalog) {
         if (cache && expiredLineups(cache).length) {
           // Discard expired YouTube metadata even when offline, while preserving
           // each subscription's URL and dial number for the next refresh.
-          cache = await editLibraryCatalog(youtubeLibraryId, current => {
+          cache = await editCache(current => {
             signal.throwIfAborted();
             if (!current) throw new Error("Library removed.");
             return expiredLineups(current).reduce((result, st) =>
@@ -50,14 +59,16 @@ export function useYouTubeStations(local: Catalog) {
         setSaved(cache);
         for (const station of cache?.stations ?? []) {
           const source = station.youtube;
-          if (!source || Date.now() - source.refreshedAt < youtubeRefreshMs || Date.now() < (retryAfter.get(station.id) ?? 0)) continue;
-          retryAfter.set(station.id, Date.now() + 60 * 60_000);
+          if (!source || checkedAt < (nextCheck.get(station.id) ?? 0)) continue;
+          const pagesDefault = pagesUploadLimit(station.id.slice("youtube/".length));
+          if (!pagesDefault && checkedAt - source.refreshedAt < youtubeRefreshMs) continue;
+          nextCheck.set(station.id, checkedAt + hourlyCheckMs);
           try {
             const group = await fetchYouTubeGroup(source.url, apiKey, signal, cache?.media).catch(error => {
-              if (error instanceof YouTubeLineupUnavailable) return unavailableLineup(station, Date.now());
+              if (error instanceof YouTubeLineupUnavailable && !source.starter) return unavailableLineup(station, Date.now());
               throw error;
             });
-            const updated = await editLibraryCatalog(youtubeLibraryId, current => {
+            const updated = await editCache(current => {
               signal.throwIfAborted();
               if (!current) throw new Error("Station removed.");
               const latest = current.stations.find(st => st.id === station.id);
@@ -71,7 +82,7 @@ export function useYouTubeStations(local: Catalog) {
       finally { refreshing = false; }
     }
     void refresh();
-    const timer = setInterval(() => void refresh(), 60 * 60_000);
+    const timer = setInterval(() => void refresh(), hourlyCheckMs);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       controller.abort();

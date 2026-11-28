@@ -10,6 +10,14 @@ interface Props {
   close: () => void;
 }
 
+export function BrowserFolderPicker({choose, close, error}: {choose: () => void; close: () => void; error: string}) {
+  return <MenuScreen title="Choose a folder" icon={FolderOpen} close={close} closeLabel="Close folder chooser" bodyClass="folder-picker">
+    {error && <p className="menu-error" role="alert">{error}</p>}
+    <p>Choose a folder of videos from this device. Choose it again after a reload or to pick up new files.</p>
+    <div className="menu-form-actions"><button className="menu-button primary" onClick={choose}><FolderOpen/>Choose video folder</button></div>
+  </MenuScreen>;
+}
+
 export function FolderPicker({initialPath, select, close}: Props) {
   const [listing, setListing] = useState<FolderListing>();
   const [path, setPath] = useState(initialPath ?? "");

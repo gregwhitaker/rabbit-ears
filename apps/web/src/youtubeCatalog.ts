@@ -26,6 +26,7 @@ export function withYouTubeStations(local: Catalog, youtube?: Catalog): Catalog 
 
 export function reviseYouTubeStations(previous: Catalog | undefined, local: Catalog, id: string, group?: YouTubeGroup): Catalog {
   const catalog = previous ?? buildCatalog(youtubeLibraryId, "YouTube", [], []);
+  const old = catalog.stations.find(st => st.id === id);
   const groups: StationGroup[] = catalog.stations.filter(st => st.id !== id).map(st => ({
     id: st.id, name: st.name, youtube: st.youtube, programs: st.programIds.map(key => catalog.media[key])
   }));
@@ -35,12 +36,11 @@ export function reviseYouTubeStations(previous: Catalog | undefined, local: Cata
       const dial = withYouTubeStations(local, previous);
       numbers[id] = Object.values(dial.numbers).reduce((largest, n) => Math.max(largest, n), 1) + 1;
     }
-    groups.push(group);
+    groups.push(old?.youtube?.starter !== undefined ? {...group, youtube: {...group.youtube, starter: false}} : group);
   }
-  // An unavailable station carries a local status card. Switch to or from it
-  // immediately so an expired video or an old card cannot remain on air.
-  const old = catalog.stations.find(st => st.id === id);
-  const stations = old?.youtube?.unavailable || group?.youtube.unavailable ? catalog.stations.filter(st => st.id !== id) : catalog.stations;
+  // A starter reel or status card gives way as soon as the actual uploads arrive.
+  const stations = old?.youtube?.starter || old?.youtube?.unavailable || group?.youtube.unavailable
+    ? catalog.stations.filter(st => st.id !== id) : catalog.stations;
   return buildCatalog(youtubeLibraryId, "YouTube", groups, [], {...catalog, numbers, stations});
 }
 
@@ -51,5 +51,6 @@ export function unavailableLineup(station: Station, refreshedAt: number): YouTub
 }
 
 export function expiredLineups(catalog: Catalog) {
-  return catalog.stations.filter(st => st.youtube && !st.youtube.unavailable && Date.now() - st.youtube.refreshedAt >= 30 * youtubeRefreshMs);
+  return catalog.stations.filter(st => st.youtube && !st.youtube.starter && !st.youtube.unavailable &&
+    Date.now() - st.youtube.refreshedAt >= 30 * youtubeRefreshMs);
 }

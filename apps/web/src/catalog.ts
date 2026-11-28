@@ -28,7 +28,7 @@ export interface Station {
   mode: BreakMode;
   breakInterval: BreakInterval;
   timeline: Timeline;
-  youtube?: {url: string; refreshedAt: number; unavailable?: boolean};
+  youtube?: {url: string; refreshedAt: number; unavailable?: boolean; starter?: boolean};
 }
 
 export type BreakSettings = Pick<Station, "mode" | "breakInterval">;

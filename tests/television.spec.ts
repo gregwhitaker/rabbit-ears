@@ -112,6 +112,7 @@ test("the TV reads a folder in place and reopens it at the live position", async
     const channel = panel.getByRole("combobox", {name:"Channel", exact:true});
     await expect(channel.locator("option")).toHaveText(["00 · Retro Weather", "01 · TV Guide", "02 · Feature", "03 · Series"]);
     await channel.selectOption({label:"01 · TV Guide"});
+    await panel.getByRole("button", {name:"Watch channel 01"}).click();
     const guide = page.getByRole("region", {name:"TV Guide"});
     const series = guide.getByRole("button", {name:/^Tune to channel 03, Series\./});
     await expect(series).toContainText("Episode 2");
@@ -170,7 +171,7 @@ test("the TV reads a folder in place and reopens it at the live position", async
     expect(await original.evaluate(v => v.isConnected && !v.paused && !v.dataset.reloaded)).toBe(true);
     expect(await original.evaluate(v => v.currentTime)).toBeGreaterThan(position);
     await rescanned.getByRole("combobox", {name:"Channel"}).selectOption({label:"03 · Series"});
-    await expect((await menu(page)).getByText("New rotation starts with the next program.")).toBeVisible();
+    await expect(rescanned.getByText("New rotation starts with the next program.")).toBeVisible();
   } finally { await rm(dir, {recursive:true, force:true}); }
 });
 
@@ -193,6 +194,8 @@ test("cabinet menu contains the controls and credits without adding surrounding 
   await panel.getByRole("button", {name:"Apply to all channels", exact:true}).click();
   await expect(panel.getByRole("button", {name:"Applied to all channels", exact:true})).toBeVisible();
   await expect(panel.getByRole("combobox", {name:"Commercials", exact:true})).toHaveValue("off");
+  await page.getByRole("button", {name:"Next channel", exact:true}).click();
+  await expect(panel.getByRole("combobox", {name:"Channel", exact:true}).locator("option:checked")).toHaveText("03 · Space Archive");
   await panel.getByLabel("Scanlines").uncheck();
   const credits = panel.getByRole("button", {name:"Media credits"});
   await credits.click();
@@ -254,6 +257,7 @@ test("a configured startup folder plays straight from disk in the production bui
     .toHaveText(["00 · Retro Weather", "01 · TV Guide", "02 · apollo-11", "03 · big-buck-bunny", "04 · caminandes-gran-dillama",
       "05 · grand-canyon", "06 · hammer-feather-drop", "07 · yellowstone-morning-fog"]);
   await panel.getByRole("combobox", {name:"Channel"}).selectOption({label:"05 · grand-canyon"});
+  await panel.getByRole("button", {name:"Watch channel 05"}).click();
   await menu(page);
   await panel.getByRole("button", {name:"Sample channels", exact:true}).click();
   await expect(video).toHaveAttribute("aria-label", "Above the Grand Canyon");
@@ -279,11 +283,13 @@ test("the menu returns from sample channels to the selected video folder after a
   const panel = await menu(page);
   const channel = panel.getByRole("combobox", {name:"Channel", exact:true});
   await channel.selectOption({label:"03 · big-buck-bunny"});
+  await panel.getByRole("button", {name:"Watch channel 03"}).click();
   await menu(page);
   await panel.getByRole("button", {name:"Sample channels", exact:true}).click();
   await expect(video).toHaveAttribute("aria-label", "Above the Grand Canyon");
   await menu(page);
   await channel.selectOption({label:"03 · Space Archive"});
+  await panel.getByRole("button", {name:"Watch channel 03"}).click();
   await page.reload();
   await expect(video).toHaveAttribute("aria-label", "The Eagle Has Landed");
   await menu(page);
@@ -327,7 +333,9 @@ test("the TV menu spaces breaks in a short disk video and remembers the interval
   const restored = await menu(page);
   await expect(restored.getByLabel("Break interval")).toHaveValue("300");
   await restored.getByRole("combobox", {name:"Channel", exact:true}).selectOption({label:"03 · big-buck-bunny"});
-  await expect((await menu(page)).getByLabel("Break interval")).toHaveValue("auto");
+  await expect(restored.getByLabel("Break interval")).toHaveValue("auto");
+  await restored.getByRole("button", {name:"Close menu"}).click();
+  await expect(video).toHaveAttribute("aria-label", "apollo-11");
 });
 
 test("one menu action updates every station and still allows individual intervals", async ({page}) => {
@@ -339,12 +347,15 @@ test("one menu action updates every station and still allows individual interval
   const channel = panel.getByRole("combobox", {name:"Channel", exact:true});
   const interval = panel.getByLabel("Break interval");
   await channel.selectOption({label:"03 · big-buck-bunny"});
-  await menu(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator(".channel-window")).toHaveText("02");
+  await expect(video).toHaveAttribute("aria-label", "apollo-11");
   const commercials = panel.getByRole("combobox", {name:"Commercials", exact:true});
   await commercials.selectOption("1980");
   await interval.selectOption("300");
   await channel.selectOption({label:"02 · apollo-11"});
-  await menu(page);
+  await expect(commercials).toHaveValue("mixed");
+  await expect(interval).toHaveValue("auto");
   await interval.selectOption("30");
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
   const position = await video.evaluate((v: HTMLVideoElement) => {
@@ -359,16 +370,13 @@ test("one menu action updates every station and still allows individual interval
   await menu(page);
   await expect(interval).toHaveValue("30");
   await channel.selectOption({label:"03 · big-buck-bunny"});
-  await menu(page);
   await expect(interval).toHaveValue("30");
   await expect(commercials).toHaveValue("1980");
   await interval.selectOption("900");
   await channel.selectOption({label:"05 · grand-canyon"});
-  await menu(page);
   await expect(interval).toHaveValue("30");
   await panel.getByRole("button", {name:"Apply to all channels", exact:true}).click();
   await channel.selectOption({label:"03 · big-buck-bunny"});
-  await menu(page);
   await expect(interval).toHaveValue("30");
 });
 

@@ -1,4 +1,5 @@
 import type {Catalog, Media, StationGroup} from "./catalog";
+import {pagesUploadLimit} from "./pagesYouTubeStations";
 import {readEmbeddedPlaylist, type ImportProgress} from "./youtubePlaylist";
 
 type Source = {kind: "playlist" | "channel" | "handle" | "username" | "custom"; value: string};
@@ -118,7 +119,7 @@ export async function fetchYouTubeGroup(input: string, key: string | undefined, 
   const meta = await readEmbed("https://www.youtube.com/playlist?list=" + playlist.id, signal);
   const name = source.kind === "playlist" ? meta.title : meta.author_name || meta.title;
   if (typeof name !== "string" || !name.trim()) throw new Error("YouTube could not identify this lineup.");
-  const programs = await readEmbeddedPlaylist(playlist.id, signal, cached, progress);
+  const programs = await readEmbeddedPlaylist(playlist.id, signal, cached, progress, pagesUploadLimit(playlist.id));
   if (!programs.length) throw new YouTubeLineupUnavailable("There are no recorded videos available to embed in this lineup.");
   return {id: "youtube/" + playlist.id, name, programs, youtube: {url: playlist.url, refreshedAt: Date.now()}};
 }
@@ -175,10 +176,11 @@ async function fetchDataApiGroup(source: Source, key: string, signal: AbortSigna
   }
 
   const programs: Media[] = [];
+  const limit = pagesUploadLimit(playlistId);
   let pageToken = "";
   do {
     const page = await list<{contentDetails: {videoId: string}}>("playlistItems", {
-      part: "contentDetails", playlistId, maxResults: "50", fields: "nextPageToken,items(contentDetails/videoId)",
+      part: "contentDetails", playlistId, maxResults: String(limit ?? 50), fields: "nextPageToken,items(contentDetails/videoId)",
       ...(pageToken && {pageToken})
     });
     const ids = page.items.map(item => item.contentDetails.videoId);
@@ -195,10 +197,11 @@ async function fetchDataApiGroup(source: Source, key: string, signal: AbortSigna
           video.contentDetails.contentRating?.ytRating === "ytAgeRestricted") continue;
         const duration = durationMs(video.contentDetails.duration);
         if (duration > 0) programs.push({id: "yt/" + youtubeId, youtubeId, title: video.snippet.title, durationMs: duration});
+        if (programs.length === limit) break;
       }
     }
     pageToken = page.nextPageToken ?? "";
-  } while (pageToken);
+  } while (pageToken && programs.length !== limit);
   if (!programs.length) throw new YouTubeLineupUnavailable("There are no recorded videos available to embed in this lineup.");
   return {id: "youtube/" + playlistId, name, programs, youtube: {url: canonicalUrl, refreshedAt: Date.now()}};
 }

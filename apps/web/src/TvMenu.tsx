@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type SelectHTMLAttributes} from "react";
 import {BookOpen, Check, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Layers, ListVideo,
-  Maximize, Minimize, RefreshCw, Tv, X, Youtube} from "lucide-react";
+  Maximize, Minimize, Play, RefreshCw, Tv, X, Youtube} from "lucide-react";
 import {breakIntervals, type BreakInterval, type BreakMode} from "@rabbit-ears/schedule";
 import {guideChannel, stationNumber, type BreakSettings, type Catalog, type Channel, type Media, type Station} from "./catalog";
 import {MenuScreen} from "./MenuScreen";
@@ -12,8 +12,9 @@ import type {WeatherPlace} from "./weather";
 
 interface Props {
   errors: string[];
-  station?: Station; program: Media; dial: Channel[]; catalog: Catalog; now: number; scanlines: boolean; full: boolean; hasFolder: boolean;
-  close: () => void; select: (channel: Channel) => void; changeBreaks: (settings: Partial<BreakSettings>) => void;
+  station?: Station; program?: Media; dial: Channel[]; catalog: Catalog; now: number; scanlines: boolean; full: boolean; hasFolder: boolean;
+  tuned: boolean; chooseChannel: (id: string) => void; watch: (channel: Channel) => void;
+  close: () => void; changeBreaks: (settings: Partial<BreakSettings>) => void;
   setIntervalForAll: (interval: BreakInterval) => void;
   changeScanlines: (value: boolean) => void; fullscreen: () => void; samples: () => void; openVideos: () => void;
   addYouTube: YouTubeImportProps["add"]; removeYouTube: () => void;
@@ -67,7 +68,7 @@ function MediaCredits({catalog}: {catalog: Catalog}) {
 const pageTitles = {home: "Television menu", credits: "Media credits", youtube: "Add YouTube channel"};
 type MenuPage = keyof typeof pageTitles;
 
-export function TvMenu({station, program, dial, catalog, now, scanlines, full, hasFolder, errors, close, select, changeBreaks, setIntervalForAll,
+export function TvMenu({station, program, dial, catalog, now, scanlines, full, hasFolder, errors, close, tuned, chooseChannel, watch, changeBreaks, setIntervalForAll,
   changeScanlines, fullscreen, samples, openVideos, addYouTube, removeYouTube, youtubePicture, changeYouTubePicture,
   weatherPlace, changeWeatherPlace}: Props) {
   const [page, setPage] = useState<MenuPage>("home");
@@ -91,21 +92,26 @@ export function TvMenu({station, program, dial, catalog, now, scanlines, full, h
   const back = () => setPage("home");
   return <MenuScreen title={pageTitles[page]} icon={Tv} close={close} back={page === "home" ? undefined : back} bodyClass={"menu-" + page}>
     {page === "credits" ? <MediaCredits catalog={catalog}/>
-    : page === "youtube" ? <YouTubeImport add={addYouTube} select={select} back={back}/>
+    : page === "youtube" ? <YouTubeImport add={addYouTube} select={watch} back={back}/>
     : <>
       {errors.filter(Boolean).map(error => <p className="menu-error" role="alert" key={error}>{error}</p>)}
-      <label className="channel-picker">
-        {station && program.poster && <img className="channel-art" src={program.poster} alt=""/>}
-        <span className="channel-readout" aria-hidden="true"><small>Channel</small><b>{stationNumber(channel.number)}</b></span>
-        <span className="channel-caption"><strong>{channel.name}</strong>
-          {station && program.title !== channel.name && <span>{program.title}</span>}
-        </span>
-        <ChevronDown className="channel-chevron" aria-hidden="true"/>
-        <select aria-label="Channel" value={channel.id} onChange={e => {
-          const choice = dial.find(st => st.id === e.target.value);
-          if (choice) select(choice);
-        }}>{dial.map(st => <option value={st.id} key={st.id}>{stationNumber(st.number)} · {st.name}</option>)}</select>
-      </label>
+      <div>
+        <label className="channel-picker">
+          {program?.poster && <img className="channel-art" src={program.poster} alt=""/>}
+          <span className="channel-readout" aria-hidden="true"><small>Channel</small><b>{stationNumber(channel.number)}</b></span>
+          <span className="channel-caption"><strong>{channel.name}</strong>
+            {program && program.title !== channel.name && <span>{program.title}</span>}
+          </span>
+          <ChevronDown className="channel-chevron" aria-hidden="true"/>
+          <select aria-label="Channel" value={channel.id} onChange={e => {
+            setAppliedToAll(false);
+            chooseChannel(e.target.value);
+          }}>{dial.map(st => <option value={st.id} key={st.id}>{stationNumber(st.number)} · {st.name}</option>)}</select>
+        </label>
+        {!tuned && <button className="menu-text-button" onClick={() => watch(channel)}>
+          <Play aria-hidden="true"/>Watch channel {stationNumber(channel.number)}
+        </button>}
+      </div>
       <div className="menu-columns">
         {station && <section className="menu-group">
           <h2>{station.id === weatherStation.id ? "Forecast location" : "Channel settings"}</h2>
@@ -115,8 +121,8 @@ export function TvMenu({station, program, dial, catalog, now, scanlines, full, h
               <option value="fill">Fill screen</option><option value="zoom">Extra zoom (1.4×)</option><option value="fit">Fit entire video</option>
             </MenuSelect>
             <div className="menu-field"><span>On YouTube</span>
-              <a className="program-link" href={program.youtubeId ? "https://www.youtube.com/watch?v=" + program.youtubeId : station.youtube.url}
-                target="_blank" rel="noreferrer">{program.youtubeId ? program.title : station.name}<ExternalLink aria-hidden="true"/></a>
+              <a className="program-link" href={program?.youtubeId ? "https://www.youtube.com/watch?v=" + program.youtubeId : station.youtube.url}
+                target="_blank" rel="noreferrer">{program?.youtubeId ? program.title : station.name}<ExternalLink aria-hidden="true"/></a>
             </div>
           </> : <>
             <MenuSelect label="Commercials" value={String(station.mode)} onChange={e => {

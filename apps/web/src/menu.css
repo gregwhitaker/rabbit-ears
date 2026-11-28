@@ -141,7 +141,7 @@
 .menu-text-button, .program-link { display: inline-flex; align-items: center; gap: .48em; align-self: flex-start; }
 .menu-text-button { min-height: 2em; font-weight: 500; font-size: .9em; color: var(--menu-accent); text-align: start; }
 .menu-text-button:hover { text-decoration: underline; text-underline-offset: .18em; }
-.interval-control .menu-text-button { margin-top: .35em; }
+.channel-picker + .menu-text-button, .interval-control .menu-text-button { margin-top: .35em; }
 .program-link { overflow-wrap: anywhere; }
 .menu-note { display: block; color: var(--menu-muted); font-size: .87em; }
 .menu-list { border: 1px solid var(--menu-line); border-radius: 6px; background: #ffffff03; }
@@ -217,8 +217,6 @@
 .folder-list p { margin: .8em; color: var(--menu-muted); }
 .folder-picker .menu-form-actions { flex: none; }
 .youtube-import { display: grid; gap: 1.1em; max-width: 38rem; margin-inline: auto; }
-.youtube-terms { display: block; padding-top: 1.2em; border-top: 1px solid var(--menu-line); font-size: .85em; line-height: 1.55; color: var(--menu-muted); }
-.youtube-terms span { display: block; margin-top: .25em; }
 .weather-settings { display: grid; gap: .7em; }
 .weather-location { display: flex; gap: .5em; align-items: baseline; overflow-wrap: anywhere; }
 .weather-location svg { align-self: center; color: var(--menu-accent); }

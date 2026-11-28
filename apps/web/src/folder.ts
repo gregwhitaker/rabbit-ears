@@ -28,6 +28,18 @@ export async function walkDirectory(handle: Directory, signal: AbortSignal): Pro
 
 export function localFolderId(name: string) { return "folder/" + name; }
 
+export function folderFromFiles(files: FileList) {
+  const name = files[0]?.webkitRelativePath?.split("/")[0] || "My videos";
+  const entries: FolderEntry[] = [];
+  for (const file of files) {
+    // Directory inputs prefix every path with the chosen folder itself.
+    const path = file.webkitRelativePath?.split("/").slice(1).join("/") || file.name;
+    if (path.split("/").some(part => part.startsWith(".")) || !(isVideoPath(path) || isCuePath(path))) continue;
+    entries.push({path, source: file, size: file.size, modified: file.lastModified});
+  }
+  return {id: localFolderId(name), name, entries};
+}
+
 function durationOf(source: LocalMedia, signal: AbortSignal): Promise<number> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();

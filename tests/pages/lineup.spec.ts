@@ -1,14 +1,20 @@
 import {expect, test} from "@playwright/test";
+import {copyFile, mkdir} from "node:fs/promises";
+import {join, resolve} from "node:path";
+import {isDefaultUploadsLookup} from "./defaultUploads";
 
 test("the Pages site plays the bundled channels and breaks under the repository path", async ({page, baseURL}) => {
   const site = new URL("./", baseURL);
   // Cartoon Club pre-tunes the neighboring YouTube station while its own film plays.
   const playerAPI = "https://www.youtube.com/iframe_api";
   await page.route(playerAPI, route => route.abort());
+  await page.route(isDefaultUploadsLookup, route => route.abort());
   const unexpectedRequests: string[] = [];
   page.on("request", request => {
     const url = request.url();
-    if (url.startsWith("http") && !url.startsWith(site.href) && url !== playerAPI) unexpectedRequests.push(url);
+    if (url.startsWith("http") && !url.startsWith(site.href) && url !== playerAPI && !isDefaultUploadsLookup(new URL(url))) {
+      unexpectedRequests.push(url);
+    }
   });
   await page.clock.install();
   await page.goto("./");
@@ -47,6 +53,52 @@ test("the Pages site plays the bundled channels and breaks under the repository 
     await expect(listings.nth(index).locator(".guide-next strong")).toHaveText(originals[index]);
   }
   expect(unexpectedRequests).toEqual([]);
+});
+
+test("the cabinet folder key plays a directory selection without a native directory handle", async ({page}, info) => {
+  const movies = info.outputPath("Movies");
+  const holiday = join(movies, "Family", "Holiday");
+  await mkdir(holiday, {recursive: true});
+  await copyFile(resolve("apps/web/public/demo/apollo-11.mp4"), join(holiday, "Beach trip.mp4"));
+  await page.addInitScript(() => Object.defineProperty(window, "showDirectoryPicker", {value: undefined}));
+  await page.goto("./");
+  async function pick(button: string) {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", {name: button, exact: true}).click();
+    await (await chooser).setFiles(movies);
+  }
+  await pick("Open folder");
+  const video = page.locator("video");
+  await expect(video).toHaveAttribute("aria-label", "Beach trip");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentSrc.startsWith("blob:"))).toBe(true);
+  const menu = page.getByRole("button", {name: "Television menu", exact: true});
+  await menu.click();
+  await expect(page.getByLabel("Channel", {exact: true}).locator("option:checked")).toHaveText("02 · Family");
+  await page.getByRole("button", {name: "Sample channels"}).click();
+  await menu.click();
+  await page.getByRole("button", {name: "My video channels"}).click();
+  await expect(video).toHaveAttribute("aria-label", "Beach trip");
+  await page.reload();
+  await expect(page.getByText("Reconnect your folder")).toBeVisible();
+  await pick("Choose folder");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentSrc.startsWith("blob:"))).toBe(true);
+});
+
+test("a blocked native picker opens a usable folder chooser on the TV", async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(window, "showDirectoryPicker", {value: async () => {
+    throw new DOMException("Picker blocked", "SecurityError");
+  }}));
+  await page.goto("./");
+  await page.getByRole("button", {name: "Open folder"}).click();
+  const dialog = page.getByRole("dialog", {name: "Choose a folder"});
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", {name: "Choose video folder"}).click();
+  await (await chooser).setFiles(resolve("tests/fixtures"));
+  await expect(dialog.getByRole("alert")).toContainText("no playable video channels");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon");
 });
 
 test("the Pages menu reopens a saved video folder from an older sample session", async ({page}) => {

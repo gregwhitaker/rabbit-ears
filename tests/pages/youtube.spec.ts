@@ -1,4 +1,5 @@
 import {expect, test, type Page} from "@playwright/test";
+import {cleetusUploads, smarterUploads} from "./defaultUploads";
 
 const channel = "UC" + "c".repeat(22);
 const uploads = "UU" + channel.slice(2);
@@ -25,11 +26,17 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
       return;
     }
     const id = url.searchParams.get("list");
+    if (id === cleetusUploads || id === smarterUploads) {
+      await route.fulfill({json: {author_name: id === cleetusUploads ? "Cleetus McFarland" : "SmarterEveryDay"}});
+      return;
+    }
     lookups.push("oembed");
     if (id !== playlist && id !== uploads) { await route.fulfill({status: 404}); return; }
     await route.fulfill({json: {title: id === playlist ? "Film Night" : "Uploads from Workshop TV", author_name: "Workshop TV"}});
   });
   await page.exposeFunction("testPlaylist", (id: string) => {
+    if (id === cleetusUploads) return ["live", "cleetusLatest", "cleetusSecond", "cleetusThird", "waiting"];
+    if (id === smarterUploads) return ["smarterLatest", "smarterSecond", "smarterThird", "waiting"];
     lookups.push("playlist");
     return id === playlist ? playlistVideos() : ["workshop001"];
   });
@@ -199,6 +206,12 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await menu(page).click();
   await expect(page.getByRole("option", {name: "07 · Workshop TV"})).toHaveCount(1);
   await expect(page.getByRole("option", {name: /Film Night/})).toHaveCount(0);
+  const channelPicker = page.getByRole("combobox", {name: "Channel", exact: true});
+  await channelPicker.selectOption({label: "07 · Workshop TV"});
+  await page.getByRole("button", {name: "Remove from dial"}).click();
+  await expect(page.getByRole("option", {name: "07 · Workshop TV"})).toHaveCount(0);
+  await expect(channelPicker.locator("option:checked")).toHaveText("02 · National Parks");
+  await expect(dial).toHaveText("02");
 });
 
 test("YouTube crops the picture to the rounded tube and remembers picture size and scanlines", async ({page}) => {
@@ -259,6 +272,32 @@ test("YouTube crops the picture to the rounded tube and remembers picture size a
   expect(await scanlines()).toBe(lines);
 });
 
+test("a first visit plays the latest upload as soon as it arrives and checks again an hour later", async ({page}) => {
+  await youtubeFixture(page);
+  await page.clock.install({time: start});
+  let lookups = 0;
+  let release!: () => void;
+  const waitForUpload = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.pathname === "/oembed" && !!url.searchParams.get("url")?.endsWith(cleetusUploads), async route => {
+    lookups++;
+    await waitForUpload;
+    await route.fallback();
+  });
+  await page.goto("./");
+  try {
+    await expect.poll(() => lookups).toBe(1);
+    await page.keyboard.type("05");
+    await expect(page.locator(selectedPlayer)).toHaveAttribute("data-video", "25Iy2DqMMQg");
+  } finally { release(); }
+  await expect(page.locator(selectedPlayer)).toHaveAttribute("data-video", "cleetusLatest");
+  await page.keyboard.type("01");
+  const listing = page.getByRole("region", {name: "TV Guide"}).getByRole("button", {name: /^Tune to channel 05/});
+  await expect(listing.locator(".guide-current strong")).toHaveText("cleetusLatest");
+  await expect(listing.locator(".guide-next strong")).toHaveText("cleetusSecond");
+  await page.clock.fastForward(60 * 60_000);
+  await expect.poll(() => lookups).toBe(2);
+});
+
 test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through the same running players", async ({page}) => {
   await youtubeFixture(page);
   await page.route("https://api.open-meteo.com/**", route => route.abort());
@@ -286,12 +325,12 @@ test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through t
 
   await forward.click();
   await expect(dial).toHaveText("04");
-  await checkStandby("25Iy2DqMMQg");
+  await checkStandby("cleetusLatest");
   await expect(page.locator(".youtube-interference")).toHaveCount(0);
   await page.clock.fastForward(2200);
   await forward.click();
   await expect(dial).toHaveText("05");
-  await expect(current).toHaveAttribute("data-video", "25Iy2DqMMQg");
+  await expect(current).toHaveAttribute("data-video", "cleetusLatest");
   await expect(current).toHaveAttribute("data-prepared", "yes");
   await expect(current).toHaveAttribute("data-loads", "1");
   await expect(current).toHaveAttribute("data-muted", "false");
@@ -303,9 +342,9 @@ test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through t
 
   await forward.click();
   await expect(dial).toHaveText("06");
-  await expect(current).toHaveAttribute("data-video", "MFzDaBzBlL0");
+  await expect(current).toHaveAttribute("data-video", "smarterLatest");
   await expect(standby).toHaveCount(2);
-  await checkStandby("25Iy2DqMMQg");
+  await checkStandby("cleetusLatest");
   await checkStandby("workshop001");
   await page.clock.fastForward(5200);
   await forward.click();
@@ -501,6 +540,7 @@ test("a saved YouTube station keeps its number in a folder lineup and can tune w
   await expect(page.locator("video")).toHaveAttribute("aria-label", "Evening film");
   await menu(page).click();
   await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption({label: "07 · Workshop TV"});
+  await page.getByRole("button", {name: "Watch channel 07"}).click();
   const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await page.reload();

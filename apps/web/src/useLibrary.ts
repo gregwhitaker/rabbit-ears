@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import type {BreakInterval} from "@rabbit-ears/schedule";
 import {applyAllChannelInterval, buildCatalog, sampleCatalog, setBreakSettings, type BreakSettings, type Catalog} from "./catalog";
-import {localFolderId, scanFolder, walkDirectory, type LocalMedia} from "./folder";
+import {folderFromFiles, localFolderId, scanFolder, walkDirectory, type LocalMedia} from "./folder";
 import {observeFolder, type FolderSelection, type ReadFolder} from "./observeFolder";
 import {readDiskLibrary} from "./disk";
 import {editLibraryCatalog, preference, readAllChannelInterval, readFolderIds, readLibrary, saveAllChannelInterval, savePreference, storeLibrary,
@@ -33,7 +33,9 @@ export function useLibrary() {
   const latest = useRef(source);
   const samples = useRef(source.catalog);
   const videoFolder = useRef<{id: string; record: LibraryRecord} | null>(null);
-  const [browsing, setBrowsing] = useState(false);
+  const [browsing, setBrowsing] = useState<"disk" | "files">();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sessionFolder = useRef<FolderSelection>(undefined);
   const job = useRef<AbortController | null>(null);
   const following = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
@@ -77,7 +79,10 @@ export function useLibrary() {
   async function openFolder(load: ReadFolder, automatic = false, restore = false) {
     const controller = begin();
     const {signal} = controller;
-    const report = (error: unknown) => setError("Could not open this folder. " + (error instanceof Error ? error.message : "Choose it again."));
+    const report = (error: unknown) => {
+      setError("Could not open this folder. " + (error instanceof Error ? error.message : "Choose it again."));
+      if (!localViewer && !restore) setBrowsing("files");
+    };
     let initial: FolderSelection | undefined;
     try { initial = await load(signal); }
     catch (error) {
@@ -90,10 +95,12 @@ export function useLibrary() {
       await choose();
       return;
     }
-    // An unsuccessful folder choice leaves the existing subscription in place.
-    following.current?.abort();
-    following.current = controller;
-    job.current = null;
+    const snapshot = initial && !initial.handle && !initial.diskPath ? initial : undefined;
+    if (!snapshot) {
+      following.current?.abort();
+      following.current = controller;
+      job.current = null;
+    }
     let handleId: string | undefined;
     async function publish(selection: FolderSelection, first: boolean) {
       const {name, entries, handle, diskPath} = selection;
@@ -110,6 +117,7 @@ export function useLibrary() {
       }
       const result = await scanFolder(entries, previous?.catalog, signal, selection.issues?.slice());
       signal.throwIfAborted();
+      if (snapshot && !result.groups.length) throw new Error("This folder contains no playable video channels.");
       const current = latest.current;
       const allChannelInterval = current.catalog.allChannelInterval;
       const catalog = buildCatalog(id, name, result.groups, result.ads,
@@ -121,17 +129,28 @@ export function useLibrary() {
         }
       }
       const display = catalog.stations.length ? catalog : applyAllChannelInterval(samples.current, allChannelInterval);
+      sessionFolder.current = snapshot ? selection : undefined;
+      if (snapshot) {
+        following.current?.abort();
+        following.current = null;
+        job.current = null;
+        setBrowsing(undefined);
+      }
       commit({catalog: display, files: result.files, folderId: id, handle, diskPath, automatic, connected: true}, true, catalog);
       if (!job.current) setError("");
     }
-    await observeFolder(initial, load, signal, publish, report);
+    if (snapshot) {
+      // A directory input grants access to this selection only. Reselect it to pick up new files.
+      try { await publish(snapshot, true); }
+      catch (error) { if (!signal.aborted) report(error); }
+    } else await observeFolder(initial, load, signal, publish, report);
   }
 
   function fromHandle(handle: Directory, id = localFolderId(handle.name)) {
     return openFolder(async signal => ({name: handle.name, id, entries: await walkDirectory(handle, signal), handle}));
   }
   function fromDisk(path?: string, automatic = path === undefined, restore = false) {
-    setBrowsing(false);
+    setBrowsing(undefined);
     return openFolder(async signal => {
       const result = await readDiskLibrary(path, signal);
       if (!result) return;
@@ -140,15 +159,34 @@ export function useLibrary() {
   }
   async function choose() {
     setError("");
-    if (localViewer) { setBrowsing(true); return; }
-    if (!picker) { setError("Open Rabbit Ears on this computer to read a folder."); return; }
+    if (localViewer) { setBrowsing("disk"); return; }
+    if (!picker) {
+      setBrowsing("files");
+      fileInput.current?.click();
+      return;
+    }
     try {
       const handle = await picker.call(window, {id: "rabbit-ears-library", mode: "read"});
+      setBrowsing(undefined);
       await fromHandle(handle);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setError("The browser could not open this folder. Open Rabbit Ears on this computer to choose it.");
+      setError("The browser could not open its directory picker. Choose a video folder below.");
+      setBrowsing("files");
     }
+  }
+  function fromFiles(files: FileList) {
+    if (!files.length) {
+      setError("The selected folder is empty. Choose a folder containing videos.");
+      setBrowsing("files");
+      return;
+    }
+    const selected = folderFromFiles(files);
+    return openFolder(async () => selected);
+  }
+  function closeBrowser() {
+    if (browsing === "files") job.current?.abort();
+    setBrowsing(undefined);
   }
   async function openVideoChannels(id: string | null, onStartup = false) {
     const {signal} = begin();
@@ -171,6 +209,11 @@ export function useLibrary() {
           : await record.handle.requestPermission({mode: "read"});
         if (permission === "granted" && !signal.aborted) { await fromHandle(record.handle, id); return; }
       } catch { /* The saved handle may need to be chosen again. */ }
+    }
+    const selected = sessionFolder.current;
+    if (!onStartup && selected?.id === id && latest.current.catalog.id === "sample") {
+      await openFolder(async () => selected);
+      return;
     }
     if (!onStartup && !signal.aborted) await choose();
   }
@@ -199,6 +242,14 @@ export function useLibrary() {
       commit({catalog, files: new Map(), connected: true});
     }
   }
+
+  useEffect(() => {
+    const input = fileInput.current;
+    if (!input) return;
+    const cancel = () => setBrowsing(undefined);
+    input.addEventListener("cancel", cancel);
+    return () => input.removeEventListener("cancel", cancel);
+  }, []);
 
   useEffect(() => {
     const {signal} = begin();
@@ -231,6 +282,6 @@ export function useLibrary() {
     const catalog = applyAllChannelInterval(current.catalog, saveAllChannelInterval(interval));
     commit({...current, catalog});
   }
-  return {source, error, browsing, closeBrowser: () => setBrowsing(false), fromDisk,
+  return {source, error, browsing, closeBrowser, fromDisk, fileInput: localViewer ? undefined : fileInput, fromFiles,
     choose, reconnect, useSamples, changeBreaks, setIntervalForAll};
 }

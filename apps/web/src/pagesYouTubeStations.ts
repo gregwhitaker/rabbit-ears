@@ -1,7 +1,7 @@
 import {buildCatalog, type Catalog} from "./catalog";
 import {reviseYouTubeStations, youtubeLibraryId} from "./youtubeCatalog";
 
-// A first-time visitor can tune in before the daily uploads refresh runs.
+// These episodes keep the dial playable while the first uploads lookup is in flight.
 const channels = [
   {
     channelId: "UCh8f8vssLddD2PbnU3Ag_Bw", name: "Cleetus McFarland",
@@ -21,13 +21,24 @@ const channels = [
   }
 ];
 
+export function pagesUploadLimit(playlistId: string) {
+  if (import.meta.env.MODE === "pages" && channels.some(channel => "UU" + channel.channelId.slice(2) === playlistId)) return 3;
+}
+
 export function seedPagesYouTubeStations(previous: Catalog | undefined, local: Catalog): Catalog {
   let catalog = previous ?? buildCatalog(youtubeLibraryId, "YouTube", [], []);
   for (const {channelId, name, videos} of channels) {
     const id = "youtube/UU" + channelId.slice(2);
+    // Older builds dated these exact starter episodes as though YouTube had returned them.
+    const station = catalog.stations.find(st => st.id === id);
+    if (station?.youtube && station.youtube.starter === undefined && station.programIds.length === videos.length &&
+        videos.every((video, index) => station.programIds[index] === "yt/" + video.youtubeId)) {
+      const migrated = {...station, youtube: {...station.youtube, starter: true, refreshedAt: 0}};
+      catalog = {...catalog, stations: catalog.stations.map(st => st === station ? migrated : st)};
+    }
     // Imports and removals both reserve the source's dial number.
     if (catalog.numbers[id] !== undefined) continue;
-    const youtube = {url: "https://www.youtube.com/channel/" + channelId, refreshedAt: Date.now()};
+    const youtube = {url: "https://www.youtube.com/channel/" + channelId, starter: true, refreshedAt: 0};
     const programs = videos.map(video => ({...video, id: "yt/" + video.youtubeId}));
     catalog = reviseYouTubeStations(catalog, local, id, {id, name, programs, youtube});
   }
