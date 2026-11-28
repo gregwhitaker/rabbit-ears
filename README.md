@@ -4,6 +4,21 @@ A browser television for videos on your computer. Each channel follows a wall-cl
 
 ![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)
 
+## Deploy to GitHub Pages
+
+On a first visit, the hosted TV tunes to **02 National Parks**. Tune up to **03 Space Archive** or **04 Cartoon Club**. Their videos, posters, and all 15 archival commercials ship with the site. [Watch the example channels](https://gregwhitaker.github.io/rabbit-ears/).
+
+1. In the repository’s **Settings → Pages → Build and deployment**, select **GitHub Actions** as the source.
+2. Push to `main`, or run **Deploy to GitHub Pages** from the **Actions** tab. The workflow tests playback, publishes `apps/web/dist/`, and shows the site URL in the deployment summary.
+
+To preview the same build locally, run these commands from the repository root and open the printed URL.
+
+```sh
+npm ci
+npm run build:pages
+npm run preview -- --mode pages --base /rabbit-ears/
+```
+
 ## Run locally
 
 ```sh

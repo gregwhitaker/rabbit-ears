@@ -9,9 +9,11 @@
   "scripts": {
     "dev": "vite --config apps/web/vite.config.ts",
     "build": "tsc --noEmit && vite build --config apps/web/vite.config.ts",
+    "build:pages": "npm run build -- --mode pages",
     "preview": "vite preview --config apps/web/vite.config.ts",
     "test": "vitest run packages apps/web/src",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:pages": "npm run build:pages && playwright test --config tests/pages/playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

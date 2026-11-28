@@ -3,9 +3,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import {localFolders} from "./server/localFolders";
 
-export default defineConfig({
+export default defineConfig(({mode}) => ({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [localFolders(fileURLToPath(new URL("../../videos", import.meta.url))), react()],
+  base: mode === "pages" ? "./" : "/",
+  plugins: [mode !== "pages" && localFolders(fileURLToPath(new URL("../../videos", import.meta.url))), react()],
   server: {host: "127.0.0.1"},
   preview: {host: "127.0.0.1"}
-});
+}));

@@ -3,6 +3,7 @@ import {resolve} from "node:path";
 
 export default defineConfig({
   testDir: "./tests",
+  testIgnore: "**/pages/**",
   timeout: 45_000,
   use: {baseURL: "http://127.0.0.1:4175", viewport: {width: 1200, height: 800}, launchOptions: {args: ["--mute-audio"]}},
   webServer: [{

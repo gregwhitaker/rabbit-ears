@@ -24,7 +24,7 @@ function sampleStart() {
 
 type DirectoryPicker = (options: {id: string; mode: "read"}) => Promise<Directory>;
 const picker = (window as Window & {showDirectoryPicker?: DirectoryPicker}).showDirectoryPicker;
-const localViewer = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const localViewer = import.meta.env.MODE !== "pages" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 export function useLibrary() {
   const [source, setSource] = useState<Source>(() => ({
@@ -170,19 +170,18 @@ export function useLibrary() {
   useEffect(() => {
     const {signal} = begin();
     void (async () => {
-      const selected = preference("library");
+      const id = preference("library");
       const initialSamples = samples.current;
       const saved = await readLibrary("sample");
       if (signal.aborted) return;
       if (saved && samples.current === initialSamples) {
         commit({catalog: sampleCatalog(sampleStart(), saved.catalog, latest.current.catalog.allChannelInterval), files: new Map(), connected: true}, false);
       }
-      if (localViewer && (!selected || selected === "default")) {
-        await fromDisk(undefined, true, true);
+      if (!id || id === "default") {
+        if (localViewer) await fromDisk(undefined, true, true);
         return;
       }
-      const id = selected ?? "sample";
-      if (id === "sample") return;
+      if (id === "sample" || (!localViewer && id.startsWith("disk/"))) return;
       const record = await readLibrary(id);
       if (signal.aborted) return;
       if (!record) {
