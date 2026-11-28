@@ -172,7 +172,7 @@ export function App() {
           closeFolder(); void lib.fromDisk(path);
         }}/>}
         {menuOpen && <TvMenu station={guideOn ? undefined : station} dial={dial} catalog={catalog} now={now} scanlines={scanlines} full={full} hasFolder={!!source.folderId} close={closeMenu}
-          addYouTube={youtube.add} localYouTubeKey={youtube.localKey} removeYouTube={() => void removeYouTube()}
+          addYouTube={youtube.add} removeYouTube={() => void removeYouTube()}
           select={st => {select(st); closeMenu();}} changeBreaks={settings => {lib.changeBreaks(station.id, settings); refresh();}}
           setIntervalForAll={interval => {lib.setIntervalForAll(interval); refresh();}}
           changeScanlines={value => {setScanlines(value); savePreference("scanlines", value ? "on" : "off");}}

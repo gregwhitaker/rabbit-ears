@@ -8,6 +8,7 @@ import {demoPrograms} from "./demoPrograms";
 export interface Media extends Program {
   title: string;
   youtubeId?: string;
+  youtubeCheckedAt?: number;
   url?: string;
   poster?: string;
   path?: string;
@@ -123,6 +124,15 @@ export function sampleCatalog(startMs: number, previous?: Catalog, allChannelInt
     const group = groups.get(item.channel) ?? {id: "station/" + item.channel, name: item.channel, programs: []};
     group.programs.push({...item, id});
     groups.set(item.channel, group);
+  }
+  for (const station of previous?.stations ?? []) {
+    const group = groups.get(station.name);
+    if (!group) continue;
+    // At the next program boundary, introduce the first new show. Keep that rotation on reload.
+    const added = group.programs.find(program => !station.programIds.includes(program.id));
+    const firstId = added?.id ?? station.programIds[0];
+    const offset = group.programs.findIndex(program => program.id === firstId);
+    if (offset > 0) group.programs = [...group.programs.slice(offset), ...group.programs.slice(0, offset)];
   }
   return buildCatalog("sample", "Sample lineup", [...groups.values()], standardSpots, previous, [], startMs, allChannelInterval);
 }

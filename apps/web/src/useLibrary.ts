@@ -1,10 +1,10 @@
 import {useEffect, useRef, useState} from "react";
 import type {BreakInterval} from "@rabbit-ears/schedule";
-import {applyAllChannelInterval, buildCatalog, sampleCatalog, setBreakSettings, type BreakSettings} from "./catalog";
+import {applyAllChannelInterval, buildCatalog, sampleCatalog, setBreakSettings, type BreakSettings, type Catalog} from "./catalog";
 import {localFolderId, scanFolder, walkDirectory, type LocalMedia} from "./folder";
 import {observeFolder, type FolderSelection, type ReadFolder} from "./observeFolder";
 import {readDiskLibrary} from "./disk";
-import {preference, readAllChannelInterval, readFolderIds, readLibrary, saveAllChannelInterval, savePreference, storeLibrary,
+import {editLibraryCatalog, preference, readAllChannelInterval, readFolderIds, readLibrary, saveAllChannelInterval, savePreference, storeLibrary,
   type Directory, type LibraryRecord} from "./storage";
 
 interface Source extends LibraryRecord {
@@ -220,10 +220,15 @@ export function useLibrary() {
     void (async () => {
       const id = preference("library");
       const initialSamples = samples.current;
-      const saved = await readLibrary("sample");
+      const restore = (saved?: Catalog) => sampleCatalog(sampleStart(), saved, latest.current.catalog.allChannelInterval);
+      // Persist the handoff so another tab or reload sees the same upcoming show.
+      const catalog = await editLibraryCatalog("sample", restore).catch(async () => {
+        const saved = await readLibrary("sample");
+        return saved && restore(saved.catalog);
+      });
       if (signal.aborted) return;
-      if (saved && samples.current === initialSamples) {
-        commit({catalog: sampleCatalog(sampleStart(), saved.catalog, latest.current.catalog.allChannelInterval), files: new Map(), connected: true}, false);
+      if (catalog && samples.current === initialSamples) {
+        commit({catalog, files: new Map(), connected: true}, false);
       }
       if (id !== "sample") await openVideoChannels(id, true);
     })();

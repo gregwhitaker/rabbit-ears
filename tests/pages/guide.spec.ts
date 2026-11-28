@@ -9,12 +9,14 @@ test("channel 01 follows the live schedule and tunes a listing at its actual bro
   const next = page.getByRole("button", {name: "Next channel", exact: true});
   await previous.click();
   await expect(page.locator(".channel-window")).toHaveText("01");
-  const parks = guide.getByRole("button", {name: /^Tune to channel 02, National Parks\./});
-  await expect(parks.locator(".guide-slot").first()).toHaveText("Above the Grand Canyon");
-  await expect(parks.locator(".guide-next")).toContainText("Above the Grand Canyon");
+  const channels = guide.getByRole("button", {name: /^Tune to channel /});
+  await expect(channels.locator(".guide-current strong")).toHaveText(["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny"]);
+  await expect(channels.locator(".guide-next strong")).toHaveText(["Yellowstone Morning Fog", "Apollo 15 Hammer-Feather Drop", "Caminandes: Gran Dillama"]);
   await expect(guide.locator("video")).toBeVisible();
 
   await page.clock.fastForward(90_000);
+  await expect(guide.locator(".guide-listings")).toHaveJSProperty("scrollTop", 0);
+  const parks = guide.getByRole("button", {name: /^Tune to channel 02, National Parks\./});
   await expect(parks).toContainText("Commercial break");
   const title = await parks.locator(".guide-slot strong").first().innerText();
   await parks.click();
@@ -42,25 +44,67 @@ test("channel 01 follows the live schedule and tunes a listing at its actual bro
   await expect(video).toHaveCount(0);
 });
 
-test("the cable listings roll on a small screen and hold still for a keyboard selection", async ({page}) => {
+test("the listings crawl continuously through the wrap on a small screen and hold for selection", async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.clock.install({time: new Date("2025-06-01T20:00:00Z")});
+  await page.clock.pauseAt(new Date("2025-06-01T20:00:01Z"));
   await page.goto("./");
   await page.getByRole("button", {name: "Previous channel", exact: true}).click();
   const guide = page.getByRole("region", {name: "TV Guide"});
   await expect(guide.locator(".guide-network")).toHaveText("National Parks");
   await page.mouse.move(0, 0);
-  await page.clock.fastForward(9000);
-  await expect(guide.locator(".guide-network")).toHaveText("Space Archive");
-  await expect.poll(() => guide.locator(".guide-listings").evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await page.clock.runFor(100);
+  const grid = guide.locator(".guide-listings");
+  const position = () => grid.evaluate(el => el.scrollTop);
+  const row = grid.locator("button").first();
+  const cycle = await grid.locator(".guide-repeat .guide-row").first().evaluate(el => (el as HTMLElement).offsetTop);
+  const rowHeight = await row.evaluate(el => el.getBoundingClientRect().height);
+  const band = guide.locator(".guide-band");
+  const bandAtStart = await band.boundingBox();
+  let previous = await position();
+  let wrapped = false;
+  for (let step = 0; step < 18; step++) {
+    await page.clock.fastForward(1500);
+    const current = await position();
+    const travelled = (current - previous + cycle) % cycle;
+    expect(travelled).toBeGreaterThan(0);
+    expect(travelled).toBeLessThan(rowHeight / 2);
+    if (current < previous) wrapped = true;
+    previous = current;
+  }
+  expect(wrapped).toBe(true);
+  expect(await band.boundingBox()).toEqual(bandAtStart);
+  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(3);
   const space = guide.getByRole("button", {name: /^Tune to channel 03,/});
+  await space.hover();
+  const held = await position();
+  await page.clock.fastForward(3000);
+  expect(await position()).toBe(held);
+  await page.clock.fastForward(5000);
+  expect(await position()).not.toBe(held);
   await space.focus();
+  await page.mouse.move(0, 0);
+  const focusedAt = await position();
   await page.clock.fastForward(9000);
+  expect(await position()).toBe(focusedAt);
   await expect(guide.locator(".guide-network")).toHaveText("Space Archive");
+  await page.keyboard.press("Escape");
+  await page.clock.fastForward(1200);
+  expect(await position()).not.toBe(focusedAt);
+  await space.focus();
   await page.keyboard.press("ArrowDown");
   await expect(guide.getByRole("button", {name: /^Tune to channel 04,/})).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(guide).toHaveCount(0);
   await expect(page.locator(".channel-window")).toHaveText("04");
   await expect(page.locator("video")).toHaveAttribute("aria-label", "Big Buck Bunny");
+
+  await page.getByRole("button", {name: "Next channel", exact: true}).click();
+  await page.clock.runFor(64);
+  await page.clock.fastForward(14_000);
+  const returningParks = grid.locator(".guide-repeat .guide-row").first();
+  await expect(returningParks).toBeInViewport({ratio: 0.5});
+  await returningParks.click();
+  await expect(page.locator(".channel-window")).toHaveText("02");
+  await expect(page.locator("video")).toHaveAttribute("aria-label", "Above the Grand Canyon");
 });

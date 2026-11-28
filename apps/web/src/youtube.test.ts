@@ -2,9 +2,11 @@ import {afterEach, expect, it, vi} from "vitest";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
 import {buildCatalog} from "./catalog";
 import {fetchYouTubeGroup, parseYouTubeSource, type YouTubeGroup} from "./youtube";
+import {readEmbeddedPlaylist} from "./youtubePlaylist";
 import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeStations, youtubeRefreshMs} from "./youtubeCatalog";
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+vi.mock("./youtubePlaylist", () => ({readEmbeddedPlaylist: vi.fn()}));
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 const channel = "UC" + "z".repeat(22);
 const signal = () => new AbortController().signal;
 
@@ -13,6 +15,7 @@ it("recognizes channel links, international handles and shared playlist links", 
   expect(parseYouTubeSource("youtube.com/@Caf%C3%A9/videos")).toEqual({kind: "handle", value: "@Café"});
   expect(parseYouTubeSource("https://youtube.com/channel/" + channel)).toEqual({kind: "channel", value: channel});
   expect(parseYouTubeSource("https://m.youtube.com/user/OldName")).toEqual({kind: "username", value: "OldName"});
+  expect(parseYouTubeSource("https://youtube.com/c/OlderName")).toEqual({kind: "custom", value: "OlderName"});
   for (const link of ["youtube.com/playlist?list=PL_12", "youtu.be/vid?list=PL_12", "youtube.com/watch?v=vid&list=PL_12"]) {
     expect(parseYouTubeSource(link)).toEqual({kind: "playlist", value: "PL_12"});
   }
@@ -55,16 +58,32 @@ it("reads every uploads page, filters unplayable videos and preserves playlist o
   expect(group.programs.map(p => [p.youtubeId, p.durationMs])).toEqual([["ok", 62500], ["long", 93784000], ["ok", 62500]]);
 });
 
-it("reports a missing key, inaccessible playlist, and exhausted quota without creating a station", async () => {
+it("discovers a handle's public uploads without a key and strips tracking parameters", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({status: "ok", feed: {link: "https://www.youtube.com/channel/" + channel}}))
+    .mockResolvedValueOnce(Response.json({title: "Uploads from Studio", author_name: "Studio"}));
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(readEmbeddedPlaylist).mockResolvedValueOnce([{id: "yt/clip", youtubeId: "clip", title: "Episode", durationMs: 42000}]);
+  const group = await fetchYouTubeGroup("youtube.com/@Studio/videos?si=private-share-token", undefined, signal());
+  expect(group).toMatchObject({id: "youtube/UU" + channel.slice(2), name: "Studio", youtube: {url: "https://www.youtube.com/channel/" + channel}});
+  const [discovery, embed] = fetch.mock.calls.map(([url]) => url as URL);
+  expect(discovery.searchParams.get("rss_url")).toBe("https://www.youtube.com/@Studio");
+  expect(embed.hostname).toBe("www.youtube.com");
+  expect(readEmbeddedPlaylist).toHaveBeenCalledOnce();
+});
+
+it("rejects inaccessible playlists and falls back to a public embed when an optional key runs out of quota", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  await expect(fetchYouTubeGroup("@Channel", "", signal())).rejects.toThrow(/API key/);
-  expect(fetch).not.toHaveBeenCalled();
   const link = "youtube.com/playlist?list=PL_missing";
   fetch.mockResolvedValueOnce(Response.json({items: []}));
   await expect(fetchYouTubeGroup(link, "key", signal())).rejects.toThrow(/private or unavailable/);
+  fetch.mockResolvedValueOnce(new Response(null, {status: 404}));
+  await expect(fetchYouTubeGroup(link, undefined, signal())).rejects.toThrow(/private or unavailable/);
   fetch.mockResolvedValueOnce(Response.json({error: {errors: [{reason: "quotaExceeded"}]}}, {status: 403}));
-  await expect(fetchYouTubeGroup(link, "key", signal())).rejects.toThrow(/request limit/);
+  fetch.mockResolvedValueOnce(Response.json({title: "Public playlist"}));
+  vi.mocked(readEmbeddedPlaylist).mockResolvedValueOnce([{id: "yt/clip", title: "Clip", durationMs: 1000}]);
+  await expect(fetchYouTubeGroup(link, "key", signal())).resolves.toMatchObject({name: "Public playlist"});
+  expect(fetch.mock.calls.map(([url]) => (url as URL).hostname)).not.toContain("api.rss2json.com");
 });
 
 it("keeps dial numbers across folder growth, deduplicates imports and hands off a refresh at the program boundary", () => {

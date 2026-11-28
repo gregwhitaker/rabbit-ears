@@ -18,7 +18,7 @@ async function menu(page: Page) {
   return page.getByRole("dialog", {name:"Television menu"});
 }
 
-test("the lone TV joins a live break after tuning away and resumes the program automatically", async ({page}) => {
+test("the lone TV joins a live break after tuning away and starts the next show automatically", async ({page}) => {
   await page.clock.install({time: start});
   await page.goto("/");
   await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -35,14 +35,14 @@ test("the lone TV joins a live break after tuning away and resumes the program a
   await page.clock.setSystemTime(adStart + duration * 1000 - 1200);
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowDown");
-  await expectPlayback(page, "grand-canyon.mp4", 1);
+  await expectPlayback(page, "yellowstone-morning-fog.mp4", 1);
   await page.getByRole("button", {name:"POWER", exact:true}).click();
   await expect(page.locator("video")).toHaveCount(0);
   await page.clock.setSystemTime(adStart + duration * 1000 + 18_000);
   await page.getByRole("button", {name:"POWER", exact:true}).click();
-  await expectPlayback(page, "grand-canyon.mp4", 18);
+  await expectPlayback(page, "yellowstone-morning-fog.mp4", 18);
   await page.reload();
-  await expectPlayback(page, "grand-canyon.mp4", 18);
+  await expectPlayback(page, "yellowstone-morning-fog.mp4", 18);
 });
 
 test("the TV reads a folder in place and reopens it at the live position", async ({page, request}) => {
@@ -200,8 +200,9 @@ test("a configured startup folder plays straight from disk in the production bui
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const panel = await menu(page);
   await expect(panel.getByRole("combobox", {name:"Channel"}).locator("option"))
-    .toHaveText(["01 · TV Guide", "02 · apollo-11", "03 · big-buck-bunny", "04 · grand-canyon"]);
-  await panel.getByRole("combobox", {name:"Channel"}).selectOption({label:"04 · grand-canyon"});
+    .toHaveText(["01 · TV Guide", "02 · apollo-11", "03 · big-buck-bunny", "04 · caminandes-gran-dillama",
+      "05 · grand-canyon", "06 · hammer-feather-drop", "07 · yellowstone-morning-fog"]);
+  await panel.getByRole("combobox", {name:"Channel"}).selectOption({label:"05 · grand-canyon"});
   await menu(page);
   await panel.getByRole("button", {name:"Sample channels", exact:true}).click();
   await expect(video).toHaveAttribute("aria-label", "Above the Grand Canyon");
@@ -311,7 +312,7 @@ test("one menu action updates every station and still allows individual interval
   await expect(interval).toHaveValue("30");
   await expect(commercials).toHaveValue("1980");
   await interval.selectOption("900");
-  await channel.selectOption({label:"04 · grand-canyon"});
+  await channel.selectOption({label:"05 · grand-canyon"});
   await menu(page);
   await expect(interval).toHaveValue("30");
   await panel.getByRole("button", {name:"Apply to all channels", exact:true}).click();

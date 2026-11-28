@@ -1,6 +1,7 @@
-import type {Media, StationGroup} from "./catalog";
+import type {Catalog, Media, StationGroup} from "./catalog";
+import {readEmbeddedPlaylist, type ImportProgress} from "./youtubePlaylist";
 
-type Source = {kind: "playlist" | "channel" | "handle" | "username"; value: string};
+type Source = {kind: "playlist" | "channel" | "handle" | "username" | "custom"; value: string};
 export type YouTubeGroup = StationGroup & {youtube: NonNullable<StationGroup["youtube"]>};
 export class YouTubeLineupUnavailable extends Error {}
 const badLink = "Paste a YouTube channel link, @handle, or playlist link.";
@@ -25,8 +26,10 @@ export function parseYouTubeSource(input: string): Source {
     catch { throw new Error(badLink); }
     if (/^@[^\s/?#@]+$/u.test(path[0] ?? "")) return {kind: "handle", value: path[0]};
     if (path[0] === "channel" && /^UC[\w-]{22}$/.test(path[1] ?? "")) return {kind: "channel", value: path[1]};
-    if (path[0] === "user" && path[1]) return {kind: "username", value: path[1]};
-    if (path[0] === "c") throw new Error("For an older custom channel link, paste the channel’s @handle.");
+    if (path[1] && /^[^\s/?#]+$/u.test(path[1])) {
+      if (path[0] === "user") return {kind: "username", value: path[1]};
+      if (path[0] === "c") return {kind: "custom", value: path[1]};
+    }
   }
   throw new Error(badLink);
 }
@@ -51,9 +54,63 @@ function durationMs(value: string) {
   return Math.round((((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000);
 }
 
-export async function fetchYouTubeGroup(input: string, key: string | undefined, signal: AbortSignal): Promise<YouTubeGroup> {
+async function readPublicJson(url: URL, signal: AbortSignal) {
+  let response: Response;
+  const lookup = url.hostname === "api.rss2json.com";
+  const message = lookup ? "Could not look up the channel’s public feed. Try again or paste its /channel/ link."
+    : "Could not reach YouTube. Check your connection and try again.";
+  try { response = await fetch(url, {signal, credentials: "omit", referrerPolicy: "no-referrer"}); }
+  catch { signal.throwIfAborted(); throw new Error(message); }
+  if (!response.ok) {
+    if (!lookup && [400, 401, 403, 404].includes(response.status)) throw new YouTubeLineupUnavailable("This channel or playlist is private or unavailable.");
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+async function publicPlaylist(source: Source, signal: AbortSignal) {
+  if (source.kind === "playlist") return {id: source.value, url: "https://www.youtube.com/playlist?list=" + source.value};
+  let channelId = source.value;
+  if (source.kind !== "channel") {
+    // Feed discovery accepts public channel pages. Send only the normalized
+    // channel path, never a user's original query string or a playlist URL.
+    const name = encodeURIComponent(source.value);
+    const path = source.kind === "handle" ? "@" + encodeURIComponent(source.value.slice(1))
+      : (source.kind === "username" ? "user/" : "c/") + name;
+    const url = new URL("https://api.rss2json.com/v1/api.json");
+    url.searchParams.set("rss_url", "https://www.youtube.com/" + path);
+    const data = await readPublicJson(url, signal);
+    const canonical = typeof data?.feed?.link === "string" && /^https?:\/\/(?:www\.)?youtube\.com\/channel\/(UC[\w-]{22})\/?$/.exec(data.feed.link);
+    if (data?.status !== "ok" || !canonical) throw new Error("Could not find this channel’s public feed. Check its link or @handle.");
+    channelId = canonical[1];
+  }
+  return {id: "UU" + channelId.slice(2), url: "https://www.youtube.com/channel/" + channelId};
+}
+
+export async function fetchYouTubeGroup(input: string, key: string | undefined, signal: AbortSignal,
+  cached?: Catalog["media"], progress?: ImportProgress): Promise<YouTubeGroup> {
   const source = parseYouTubeSource(input);
-  if (!key) throw new Error("YouTube imports need an API key. Set VITE_YOUTUBE_API_KEY for this installation.");
+  if (key && source.kind !== "custom") {
+    try { return await fetchDataApiGroup(source, key, signal); }
+    catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof YouTubeLineupUnavailable) throw error;
+      // The public player is also available if a configured key expires or its quota runs out.
+    }
+  }
+  const playlist = await publicPlaylist(source, signal);
+  const embed = new URL("https://www.youtube.com/oembed");
+  embed.searchParams.set("url", "https://www.youtube.com/playlist?list=" + playlist.id);
+  embed.searchParams.set("format", "json");
+  const meta = await readPublicJson(embed, signal);
+  const name = source.kind === "playlist" ? meta.title : meta.author_name || meta.title;
+  if (typeof name !== "string" || !name.trim()) throw new Error("YouTube could not identify this lineup.");
+  const programs = await readEmbeddedPlaylist(playlist.id, signal, cached, progress);
+  if (!programs.length) throw new YouTubeLineupUnavailable("There are no recorded videos available to embed in this lineup.");
+  return {id: "youtube/" + playlist.id, name, programs, youtube: {url: playlist.url, refreshedAt: Date.now()}};
+}
+
+async function fetchDataApiGroup(source: Source, key: string, signal: AbortSignal): Promise<YouTubeGroup> {
   const headers = {"X-Goog-Api-Key": key};
   async function list<T>(resource: string, params: Record<string, string>): Promise<Page<T>> {
     const url = new URL("https://www.googleapis.com/youtube/v3/" + resource);
@@ -90,7 +147,7 @@ export async function fetchYouTubeGroup(input: string, key: string | undefined, 
     name = playlists.items[0].snippet.title;
     canonicalUrl = "https://www.youtube.com/playlist?list=" + playlistId;
   } else {
-    const filter = {channel: "id", handle: "forHandle", username: "forUsername"}[source.kind];
+    const filter = source.kind === "channel" ? "id" : source.kind === "handle" ? "forHandle" : "forUsername";
     const channels = await list<ChannelItem>("channels", {
       part: "snippet,contentDetails", [filter]: source.value,
       fields: "items(id,snippet/title,contentDetails/relatedPlaylists/uploads)"

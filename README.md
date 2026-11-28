@@ -29,10 +29,9 @@ Open **MENU → Add YouTube channel**, paste a channel link, an `@handle`, or a 
 
 The station plays recorded videos in playlist order through YouTube’s embedded player. It skips private, age-restricted, and non-embeddable videos, along with active and upcoming streams. Rabbit Ears checks for lineup changes daily while open and applies them at a program boundary. The player handles YouTube ads, and the cabinet’s volume and mute controls work on these stations.
 
-Enable **YouTube Data API v3** for your Google Cloud project and create a browser API key. Restrict it to that API and the websites serving your TV, such as `http://127.0.0.1:5173/*` for local use or `https://YOUR-ACCOUNT.github.io/*` for Pages. A browser key is visible to visitors. [Google’s setup guide](https://developers.google.com/youtube/data/getting-started)
+Link-only imports work locally and on GitHub Pages. For handles and older channel names, Rabbit Ears sends the public channel path to rss2json to discover its channel ID. Playlist links and `/channel/UC…` links go directly to YouTube. The TV reads titles and runtimes by cuing the entries YouTube exposes in its embedded playlist. A large channel can take a little longer on its first import and may expose only part of its archive. [YouTube player reference](https://developers.google.com/youtube/iframe_api_reference) · [rss2json](https://rss2json.com/docs)
 
-- **Local TV** — Enter the key in the import form the first time. It is saved in this browser on localhost. You can also set `VITE_YOUTUBE_API_KEY` in `apps/web/.env.local` and restart Vite.
-- **GitHub Pages** — Set the repository Actions **variable** `VITE_YOUTUBE_API_KEY` and rerun the Pages workflow. This configures imports for everyone visiting the site.
+Sites that already set `VITE_YOUTUBE_API_KEY` can still use the Data API to page through larger catalogs. The public player also works when that key’s quota is exhausted.
 
 ## Organize channels and breaks
 
@@ -46,7 +45,7 @@ Enable **YouTube Data API v3** for your Google Cloud project and create a browse
 
 Turn the dial or use the arrow keys to tune. Type a channel number for direct tuning. Choose **MENU → Sample channels** to watch the examples and **MENU → My video channels** to return to your folder’s last channel. **M** mutes, **I** shows the current program, and **F** toggles full screen.
 
-Tune to **01 · TV Guide** for live listings. The split screen previews a station above the **Now Showing** and **Up Next** grid. During commercials, the listing shows when the program starts or resumes. Click or tap a row to tune in, or use **↑ / ↓** to choose a station and **Enter** to watch.
+Tune to **01 · TV Guide** for live listings. Each sample station alternates between two shows. The **Now Showing** and **Up Next** listings scroll continuously beneath the preview, looping from the last channel back to the first. During commercials, the listing shows when the program starts or resumes. Move the pointer over a row to pause the scroll briefly. Click or tap to tune in, or use **↑ / ↓** to hold a station and **Enter** to watch. **Escape** resumes scrolling after a keyboard selection. The guide stays still when your device has reduced motion enabled.
 
 Hiding or closing the TV stops playback. Returning to it tunes back to the current point in the broadcast.
 

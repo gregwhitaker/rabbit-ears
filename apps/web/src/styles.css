@@ -125,8 +125,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .youtube-import { display: grid; gap: .7em; }
 .youtube-import label { display: grid; gap: .3em; }
 .youtube-import input { width: 100%; min-width: 0; border: 1px solid #687761; border-radius: 3px; padding: .45em .6em; background: #263427; color: #e3ebd8; }
-.youtube-import details { margin: 0; }
-.youtube-import details label { margin: .45em 0; }
 .youtube-import small { color: #b8c5ad; }
 .youtube-actions .screen-action { background: #ced8b9; color: #162019; }
 .youtube-actions .screen-action:hover { background: #e1e9d3; color: #162019; }

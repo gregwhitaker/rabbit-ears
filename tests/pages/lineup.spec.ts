@@ -25,6 +25,24 @@ test("the Pages site plays the bundled channels and breaks under the repository 
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc))
     .toContain(new URL("commercials/", site).href);
   await expect.poll(playing).toBe(true);
+
+  await next.click(); // Wrap from Cartoon Club to the guide.
+  const guide = page.getByRole("region", {name: "TV Guide"});
+  const listings = guide.getByRole("button", {name: /^Tune to channel /});
+  const upcoming = ["yellowstone-morning-fog", "hammer-feather-drop", "caminandes-gran-dillama"];
+  const originals = ["Above the Grand Canyon", "The Eagle Has Landed", "Big Buck Bunny"];
+  await expect(listings).toHaveCount(3);
+  const starts = await listings.locator(".guide-next time").evaluateAll(times =>
+    times.map(time => Date.parse(time.getAttribute("datetime")!)));
+  for (const [index, name] of upcoming.entries()) {
+    await page.clock.setSystemTime(starts[index] + 2500);
+    await listings.nth(index).click();
+    await expect(video).toHaveJSProperty("currentSrc", new URL("demo/" + name + ".mp4", site).href);
+    await expect(video).toHaveJSProperty("poster", new URL("demo/" + name + ".jpg", site).href);
+    await expect.poll(playing).toBe(true);
+    await page.keyboard.type("01");
+    await expect(listings.nth(index).locator(".guide-next strong")).toHaveText(originals[index]);
+  }
   expect(unexpectedRequests).toEqual([]);
 });
 

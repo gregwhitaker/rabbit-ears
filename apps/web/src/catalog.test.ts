@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from "vitest";
-import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
-import {applyAllChannelInterval, buildCatalog, setBreakSettings, type Media, type StationGroup} from "./catalog";
+import {activeSchedule, getGuideListing, getOnAir} from "@rabbit-ears/schedule";
+import {applyAllChannelInterval, buildCatalog, sampleCatalog, setBreakSettings, type Media, type StationGroup} from "./catalog";
 
 const start = Date.UTC(2025, 5, 1);
 const channel = (name: string): StationGroup => ({
@@ -9,6 +9,30 @@ const channel = (name: string): StationGroup => ({
 const groups = [channel("One"), channel("Two")];
 const ads: Media[] = [{id: "spot", title: "Spot", decade: 1980, durationMs: 8000}];
 afterEach(() => { vi.restoreAllMocks(); });
+
+it("introduces the new sample shows at the next airing and keeps their rotation after a reload", () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  const fresh = sampleCatalog(start);
+  const oldGroups = fresh.stations.map(st => ({
+    id: st.id, name: st.name, programs: [fresh.media[st.programIds[0]]]
+  }));
+  const old = buildCatalog("sample", fresh.name, oldGroups, fresh.adIds.map(id => fresh.media[id]), undefined, [], start);
+  const now = start + 5000;
+  clock.mockReturnValue(now);
+  const revised = sampleCatalog(start, old);
+  for (const [index, station] of revised.stations.entries()) {
+    const [original, added] = fresh.stations[index].programIds;
+    const listing = getGuideListing(station.timeline, now);
+    expect(listing.live).toEqual(getOnAir(old.stations[index].timeline.current, now));
+    expect(listing.next.segment.mediaId).toBe(added);
+    const after = listing.nextAtMs + 3000;
+    clock.mockReturnValue(after);
+    const restored = sampleCatalog(start, JSON.parse(JSON.stringify(revised)));
+    expect(getGuideListing(restored.stations[index].timeline, after)).toMatchObject({
+      live: {segment: {mediaId: added}, sourceTimeMs: 3000}, next: {segment: {mediaId: original}}
+    });
+  }
+});
 
 it("updates every channel at one broadcast instant, including one that is already in a break", () => {
   vi.spyOn(Date, "now").mockReturnValue(start);

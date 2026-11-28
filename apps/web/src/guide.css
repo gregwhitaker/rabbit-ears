@@ -79,19 +79,26 @@
   position: relative;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-width: none;
   background: linear-gradient(#191b36, #0e1022);
 }
 .guide-listings::-webkit-scrollbar { display: none; }
+/* Three rows fill the viewport at the end of the roll, including mid-row wraps. */
+.guide-repeat { display: contents; }
+@media (prefers-reduced-motion: reduce) {
+  .guide-repeat { display: none; }
+}
 .guide-row {
   width: 100%;
   min-height: max(38%, 44px);
   --guide-cell: linear-gradient(100deg, #552c38, #713741);
   text-align: left;
   text-shadow: inherit;
+  cursor: pointer;
 }
-.guide-row:nth-child(3n + 1) { --guide-cell: linear-gradient(100deg, #22456d, #32567e); }
+.guide-row.blue { --guide-cell: linear-gradient(100deg, #22456d, #32567e); }
 .guide-row.featured { --guide-cell: linear-gradient(105deg, #20689d, #3f87bb); }
 .guide-row:focus-visible { outline: 3px solid #fff29a; outline-offset: -4px; }
 .guide-station, .guide-slot {

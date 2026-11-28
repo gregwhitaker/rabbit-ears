@@ -1,56 +1,7 @@
 import {useLayoutEffect, useRef, useState} from "react";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
 import type {Catalog, Media, Station} from "./catalog";
-
-interface Player {
-  loadVideoById(options: {videoId: string; startSeconds: number}): void;
-  setVolume(volume: number): void;
-  mute(): void;
-  unMute(): void;
-  getIframe(): HTMLIFrameElement;
-  destroy(): void;
-}
-interface PlayerAPI {
-  Player: new (element: HTMLElement, options: {
-    width: string; height: string; videoId: string; playerVars: {origin: string; playsinline: number};
-    events: {
-      onReady(event: {target: Player}): void;
-      onStateChange(event: {data: number}): void;
-      onError(event: {data: number}): void;
-      onAutoplayBlocked(): void;
-    };
-  }) => Player;
-}
-const youtubeWindow = window as Window & {YT?: PlayerAPI; onYouTubeIframeAPIReady?: () => void};
-let loading: Promise<PlayerAPI> | undefined;
-
-function loadPlayerAPI() {
-  if (youtubeWindow.YT?.Player) return Promise.resolve(youtubeWindow.YT);
-  if (loading) return loading;
-  loading = new Promise<PlayerAPI>((resolve, reject) => {
-    const script = document.createElement("script");
-    const previous = youtubeWindow.onYouTubeIframeAPIReady;
-    const timeout = setTimeout(fail, 15_000);
-    function fail() {
-      clearTimeout(timeout);
-      script.remove();
-      youtubeWindow.onYouTubeIframeAPIReady = previous;
-      loading = undefined;
-      reject(new Error("The YouTube player could not connect."));
-    }
-    youtubeWindow.onYouTubeIframeAPIReady = () => {
-      clearTimeout(timeout);
-      youtubeWindow.onYouTubeIframeAPIReady = previous;
-      if (youtubeWindow.YT?.Player) resolve(youtubeWindow.YT);
-      else fail();
-      previous?.();
-    };
-    script.src = "https://www.youtube.com/iframe_api";
-    script.onerror = fail;
-    document.head.append(script);
-  });
-  return loading;
-}
+import {loadPlayerAPI, type Player} from "./youtubePlayer";
 
 function setSound(player: Player, muted: boolean, volume: number) {
   player.setVolume(Math.round(volume * 100));

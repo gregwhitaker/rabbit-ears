@@ -23,7 +23,7 @@ interface Props {
 const airtime = new Intl.DateTimeFormat("en-US", {hour: "numeric", minute: "2-digit"});
 const weekday = new Intl.DateTimeFormat("en-US", {weekday: "long"});
 const clock = new Intl.DateTimeFormat("en-US", {hour: "numeric", minute: "2-digit", second: "2-digit"});
-const listingHoldMs = 8500;
+const msPerRow = 6500;
 
 function GuideClock() {
   const [now, setNow] = useState(Date.now);
@@ -39,7 +39,7 @@ function GuideClock() {
 export function TvGuide({catalog, files, now, refresh, tune, connected, reconnect, muted, volume, scanlines, active}: Props) {
   const screen = useRef<HTMLElement>(null);
   const rows = useRef<HTMLDivElement>(null);
-  const touchHoldUntil = useRef(0);
+  const holdUntil = useRef(0);
   const [featuredId, setFeaturedId] = useState<string>();
   const listings = useMemo(() => catalog.stations.map(station => ({
     station, ...getGuideListing(station.timeline, now)
@@ -59,21 +59,60 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
   }, [active, listings, now, refresh]);
 
   useEffect(() => {
-    if (!active || catalog.stations.length < 2) return;
-    const timer = setInterval(() => {
-      const list = rows.current;
-      if (!list || document.hidden || Date.now() < touchHoldUntil.current || list.matches(":hover, :active, :focus-within") ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const index = (featuredIndex + 1) % catalog.stations.length;
-      setFeaturedId(catalog.stations[index].id);
-      const row = list.children[index] as HTMLElement;
-      list.scrollTo({top: row.offsetTop, behavior: index === 0 ? "instant" : "smooth"});
-    }, listingHoldMs);
-    return () => clearInterval(timer);
-  }, [active, catalog.stations, featuredIndex]);
+    const list = rows.current;
+    const repeat = list?.querySelector<HTMLElement>(".guide-repeat > .guide-row");
+    if (!active || !list || !repeat) return;
+    const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>("button.guide-row"));
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    let previousTime: number | undefined;
+    let position = list.scrollTop;
+    let leading = -1;
+
+    const roll = (time: number) => {
+      const elapsed = time - (previousTime ?? time);
+      previousTime = time;
+      if (Date.now() < holdUntil.current || list.contains(document.activeElement)) {
+        position = list.scrollTop;
+        leading = -1;
+      } else if (repeat.offsetTop > 0) {
+        // Keep subpixel progress even when the browser rounds scrollTop to whole pixels.
+        const speed = buttons[0].offsetHeight / msPerRow;
+        position = (position + elapsed * speed) % repeat.offsetTop;
+        list.scrollTop = position;
+        let index = Math.max(0, leading);
+        if (position < buttons[index].offsetTop) index = 0;
+        while (index + 1 < buttons.length && buttons[index + 1].offsetTop <= position) index++;
+        if (index !== leading) {
+          leading = index;
+          setFeaturedId(catalog.stations[index].id);
+        }
+      }
+      frame = requestAnimationFrame(roll);
+    };
+    const restart = () => {
+      cancelAnimationFrame(frame);
+      previousTime = undefined;
+      position = list.scrollTop;
+      if (!motion.matches && !document.hidden) frame = requestAnimationFrame(roll);
+    };
+    restart();
+    motion.addEventListener("change", restart);
+    document.addEventListener("visibilitychange", restart);
+    return () => {
+      cancelAnimationFrame(frame);
+      motion.removeEventListener("change", restart);
+      document.removeEventListener("visibilitychange", restart);
+    };
+  }, [active, catalog.stations]);
 
   function browse(event: KeyboardEvent<HTMLElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape" && rows.current?.contains(document.activeElement)) {
+      holdUntil.current = 0;
+      screen.current?.focus({preventScroll: true});
+      return;
+    }
     if (event.target === screen.current && event.key === "Enter") {
       event.preventDefault();
       tune(featured.station);
@@ -85,6 +124,37 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
     const index = (featuredIndex + step + listings.length) % listings.length;
     (rows.current?.children[index] as HTMLButtonElement | undefined)?.focus();
   }
+
+  function renderRow(index: number, copy = false) {
+    const stationIndex = index % listings.length;
+    const {station, live, next, nextAtMs} = listings[stationIndex];
+    const number = stationNumber(station.number);
+    const currentTitle = catalog.media[live.segment.mediaId].title;
+    const nextTitle = catalog.media[next.segment.mediaId].title;
+    const commercial = live.segment.kind === "commercial";
+    const encore = !commercial && live.segment.mediaId === next.segment.mediaId;
+    const time = airtime.format(nextAtMs);
+    const Row = copy ? "div" : "button";
+    return <Row type={copy ? undefined : "button"} key={copy ? index : station.id}
+      className={"guide-row" + (stationIndex % 3 === 0 ? " blue" : "") +
+        (station.id === featured.station.id ? " featured" : "")}
+      onFocus={() => setFeaturedId(station.id)}
+      onPointerMove={event => {
+        if (event.pointerType === "mouse" && (event.movementX || event.movementY)) {
+          holdForReading();
+          setFeaturedId(station.id);
+        }
+      }}
+      onClick={() => tune(station)}
+      aria-label={copy ? undefined : `Tune to channel ${number}, ${station.name}. Now showing ${commercial ? "commercial " : ""}${currentTitle}. ${nextTitle} ${next.sourceTimeMs > 0 ? "resumes" : "starts"} at ${time}.`}>
+      <span className="guide-station"><b>{number}</b><span>{station.name}</span></span>
+      <span className="guide-slot guide-current"><strong>{currentTitle}</strong>{commercial && <small>Commercial break</small>}</span>
+      <span className="guide-slot guide-next"><strong>{nextTitle}</strong>
+        <small>{next.sourceTimeMs > 0 ? "Resumes " : encore ? "Encore " : ""}<time dateTime={new Date(nextAtMs).toISOString()}>{time}</time></small></span>
+    </Row>;
+  }
+
+  function holdForReading() { holdUntil.current = Date.now() + msPerRow; }
 
   return <section ref={screen} className={"glass lit guide-screen" + (scanlines ? " scanlines" : "")}
     aria-label="TV Guide" tabIndex={-1} onKeyDown={browse} inert={!active}>
@@ -107,26 +177,13 @@ export function TvGuide({catalog, files, now, refresh, tune, connected, reconnec
     <div className="guide-band">
       <GuideClock/><span>Now Showing</span><span>Up Next</span>
     </div>
-    <div className="guide-listings" ref={rows} onTouchEnd={() => { touchHoldUntil.current = Date.now() + listingHoldMs; }}>
-      {listings.map(({station, live, next, nextAtMs}) => {
-        const number = stationNumber(station.number);
-        const currentTitle = catalog.media[live.segment.mediaId].title;
-        const nextTitle = catalog.media[next.segment.mediaId].title;
-        const commercial = live.segment.kind === "commercial";
-        const encore = !commercial && live.segment.mediaId === next.segment.mediaId;
-        const time = airtime.format(nextAtMs);
-        return <button type="button" key={station.id}
-          className={"guide-row" + (station.id === featured.station.id ? " featured" : "")}
-          onFocus={() => setFeaturedId(station.id)}
-          onPointerEnter={e => { if (e.pointerType === "mouse") setFeaturedId(station.id); }}
-          onClick={() => tune(station)}
-          aria-label={`Tune to channel ${number}, ${station.name}. Now showing ${commercial ? "commercial " : ""}${currentTitle}. ${nextTitle} ${next.sourceTimeMs > 0 ? "resumes" : "starts"} at ${time}.`}>
-          <span className="guide-station"><b>{number}</b><span>{station.name}</span></span>
-          <span className="guide-slot guide-current"><strong>{currentTitle}</strong>{commercial && <small>Commercial break</small>}</span>
-          <span className="guide-slot guide-next"><strong>{nextTitle}</strong>
-            <small>{next.sourceTimeMs > 0 ? "Resumes " : encore ? "Encore " : ""}<time dateTime={new Date(nextAtMs).toISOString()}>{time}</time></small></span>
-        </button>;
-      })}
+    <div className="guide-listings" ref={rows} onPointerLeave={event => { if (event.pointerType === "mouse") holdUntil.current = 0; }}
+      onWheel={holdForReading} onTouchStart={() => { holdUntil.current = Infinity; }}
+      onTouchEnd={holdForReading} onTouchCancel={holdForReading}>
+      {listings.map((_, index) => renderRow(index))}
+      {listings.length > 1 && <div className="guide-repeat" aria-hidden="true">
+        {[0, 1, 2].map(index => renderRow(index, true))}
+      </div>}
     </div>
   </section>;
 }

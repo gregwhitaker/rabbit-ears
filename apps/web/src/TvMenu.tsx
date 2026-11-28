@@ -9,7 +9,7 @@ interface Props {
   close: () => void; select: (channel: Channel) => void; changeBreaks: (settings: Partial<BreakSettings>) => void;
   setIntervalForAll: (interval: BreakInterval) => void;
   changeScanlines: (value: boolean) => void; fullscreen: () => void; samples: () => void; openVideos: () => void;
-  addYouTube: YouTubeImportProps["add"]; localYouTubeKey?: string; removeYouTube: () => void;
+  addYouTube: YouTubeImportProps["add"]; removeYouTube: () => void;
 }
 const modes: [BreakMode, string][] = [
   ["mixed", "Mixed decades"], [1970, "1970s"], [1980, "1980s"], [1990, "1990s"], ["off", "Off"]
@@ -23,7 +23,7 @@ function intervalLabel(interval: BreakInterval) {
 }
 
 export function TvMenu({station, dial, catalog, now, scanlines, full, hasFolder, close, select, changeBreaks, setIntervalForAll,
-  changeScanlines, fullscreen, samples, openVideos, addYouTube, localYouTubeKey, removeYouTube}: Props) {
+  changeScanlines, fullscreen, samples, openVideos, addYouTube, removeYouTube}: Props) {
   const [credits, setCredits] = useState(false);
   const [importing, setImporting] = useState(false);
   const [appliedToAll, setAppliedToAll] = useState(false);
@@ -37,7 +37,7 @@ export function TvMenu({station, dial, catalog, now, scanlines, full, hasFolder,
   return <section role="dialog" aria-label={title} className="screen-menu">
     <div className="menu-head"><h1>{title}</h1>
       <button ref={closeButton} onClick={close} aria-label="Close menu"><X size={19}/></button></div>
-    {importing ? <YouTubeImport add={addYouTube} localKey={localYouTubeKey} select={select} back={() => setImporting(false)}/>
+    {importing ? <YouTubeImport add={addYouTube} select={select} back={() => setImporting(false)}/>
     : credits ? <div className="credits-body">
       <button className="menu-link" onClick={() => setCredits(false)}>Back to menu</button>
       {ids.map(id => catalog.media[id]).filter(m => m.credit).map(item => <article key={item.id}>

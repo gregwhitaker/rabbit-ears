@@ -1,13 +1,11 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import type {Catalog} from "./catalog";
-import {editLibraryCatalog, preference, readLibrary, savePreference} from "./storage";
+import {editLibraryCatalog, readLibrary} from "./storage";
 import {fetchYouTubeGroup, YouTubeLineupUnavailable} from "./youtube";
+import type {ImportProgress} from "./youtubePlaylist";
 import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeStations, youtubeLibraryId, youtubeRefreshMs} from "./youtubeCatalog";
 
 const apiKey: string | undefined = import.meta.env.VITE_YOUTUBE_API_KEY?.trim();
-const localSetup = !apiKey && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-const localKeyPreference = "youtube-api-key";
-const readKey = () => apiKey || (localSetup ? preference(localKeyPreference) ?? undefined : undefined);
 
 export function useYouTubeStations(local: Catalog) {
   const [saved, setSaved] = useState<Catalog>();
@@ -37,13 +35,12 @@ export function useYouTubeStations(local: Catalog) {
         }
         if (signal.aborted) return;
         setSaved(cache);
-        const key = readKey();
         for (const station of cache?.stations ?? []) {
           const source = station.youtube;
-          if (!key || !source || Date.now() - source.refreshedAt < youtubeRefreshMs || Date.now() < (retryAfter.get(station.id) ?? 0)) continue;
+          if (!source || Date.now() - source.refreshedAt < youtubeRefreshMs || Date.now() < (retryAfter.get(station.id) ?? 0)) continue;
           retryAfter.set(station.id, Date.now() + 60 * 60_000);
           try {
-            const group = await fetchYouTubeGroup(source.url, key, signal).catch(error => {
+            const group = await fetchYouTubeGroup(source.url, apiKey, signal, cache?.media).catch(error => {
               if (error instanceof YouTubeLineupUnavailable) return unavailableLineup(station, Date.now());
               throw error;
             });
@@ -70,14 +67,12 @@ export function useYouTubeStations(local: Catalog) {
     };
   }, []);
 
-  async function add(input: string, signal: AbortSignal, localKey?: string) {
-    const key = (localSetup && localKey?.trim()) || readKey();
-    const group = await fetchYouTubeGroup(input, key, signal);
+  async function add(input: string, signal: AbortSignal, progress?: ImportProgress) {
+    const group = await fetchYouTubeGroup(input, apiKey, signal, saved?.media, progress);
     const updated = await editLibraryCatalog(youtubeLibraryId, current => {
       signal.throwIfAborted();
       return reviseYouTubeStations(current, localRef.current, group.id, group);
     });
-    if (localSetup && key) savePreference(localKeyPreference, key);
     setSaved(updated);
     return updated.stations.find(st => st.id === group.id)!;
   }
@@ -87,5 +82,5 @@ export function useYouTubeStations(local: Catalog) {
     setSaved(updated);
   }
 
-  return {catalog, add, remove, localKey: localSetup ? preference(localKeyPreference) ?? "" : undefined};
+  return {catalog, add, remove};
 }
