@@ -1,7 +1,20 @@
 import {expect, test} from "@playwright/test";
 
 const forecastURL = "https://api.open-meteo.com/v1/forecast?**";
+const cityURL = "https://photon.komoot.io/reverse?**";
 test.use({permissions: ["geolocation"], geolocation: {latitude: 44.97781, longitude: -93.26501}});
+test.beforeEach(async ({page}) => {
+  await page.route(cityURL, route => {
+    const coords = new URL(route.request().url()).searchParams;
+    const cities: Record<string, object> = {
+      "44.98,-93.27": {type: "street", name: "Nicollet Mall", city: "Minneapolis", state: "Minnesota"},
+      "39.74,-104.99": {type: "street", city: "Denver", state: "Colorado"},
+      "35.23,-80.84": {type: "city", name: "Charlotte", state: "North Carolina"}
+    };
+    const properties = cities[coords.get("lat") + "," + coords.get("lon")];
+    return route.fulfill({json: {features: properties ? [{properties}] : []}});
+  });
+});
 const report = {
   timezone: "America/New_York",
   current: {time: "2025-06-01T16:00", temperature_2m: 78, apparent_temperature: 80, relative_humidity_2m: 64,
@@ -15,6 +28,8 @@ const report = {
 
 test("the guide tunes the live forecast and cabinet audio follows the weather station", async ({page, baseURL}) => {
   let requests = 0;
+  let cityRequests = 0;
+  page.on("request", req => { if (req.url().startsWith("https://photon.komoot.io/")) cityRequests++; });
   await page.route(forecastURL, route => { requests++; return route.fulfill({json: report}); });
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.clock.install({time: new Date("2025-06-01T20:00:00Z")});
@@ -24,10 +39,13 @@ test("the guide tunes the live forecast and cabinet audio follows the weather st
   await listing.focus();
   await expect(page.getByRole("button", {name: "Watch Retro Weather"})).toBeVisible();
   expect(requests).toBe(0);
+  expect(cityRequests).toBe(0);
   await listing.press("Enter");
   const weather = page.getByRole("region", {name: "Retro Weather"});
   await expect(weather.getByRole("heading", {name: "Current Conditions"})).toBeVisible();
   await expect(weather).toContainText("SW 8 mph");
+  const cityHeading = weather.getByRole("heading", {name: "Minneapolis, Minnesota"});
+  await expect(cityHeading).toBeVisible();
   await expect(weather).toContainText("44.98°N · 93.27°W");
   await expect(page.locator("audio, video")).toHaveCount(0);
 
@@ -42,9 +60,11 @@ test("the guide tunes the live forecast and cabinet audio follows the weather st
   await expect(audio).toHaveJSProperty("volume", 1);
   await page.clock.fastForward(21_000);
   await expect(weather.getByRole("heading", {name: "Hourly Forecast"})).toBeVisible();
+  await expect(cityHeading).toBeVisible();
   await expect(weather.getByRole("rowheader")).toHaveText(["5 PM", "6 PM", "7 PM", "8 PM"]);
   await page.clock.fastForward(16_000);
   await expect(weather.getByRole("heading", {name: "Extended Outlook"})).toBeVisible();
+  await expect(cityHeading).toBeVisible();
   await expect(weather).toContainText("Thunderstorms");
   expect(await original.evaluate(el => el.isConnected && !el.paused)).toBe(true);
   expect(requests).toBe(1);
@@ -67,6 +87,8 @@ test("the guide tunes the live forecast and cabinet audio follows the weather st
   expect(await beforePower.evaluate(el => el.paused)).toBe(true);
   await power.click();
   await expect.poll(playing).toBe(true);
+  await expect(cityHeading).toBeVisible();
+  expect(cityRequests).toBe(1);
   const beforeTune = await page.evaluateHandle(() => document.querySelector("audio")!);
   await page.getByRole("button", {name: "Next channel", exact: true}).click();
   await expect(page.getByRole("region", {name: "TV Guide"})).toBeVisible();
@@ -106,15 +128,18 @@ test("a failed forecast can retry and a selected city survives reload", async ({
   await expect(weather.locator("footer")).toContainText("78°F");
   await page.getByRole("button", {name: "Television menu", exact: true}).click();
   await menu.getByRole("button", {name: "Use my location"}).click();
-  await expect(weather.getByRole("heading", {name: "Your location"})).toBeVisible();
+  await expect(weather.getByRole("heading", {name: "Minneapolis, Minnesota"})).toBeVisible();
   await expect(weather.locator("footer")).toContainText("78°F");
   await page.context().setGeolocation({latitude: 39.7392, longitude: -104.9903});
+  await expect(weather.getByRole("heading", {name: "Denver, Colorado"})).toBeVisible();
   await expect(weather).toContainText("39.74°N · 104.99°W");
   await expect(weather.locator("footer")).toContainText("78°F");
   expect(coordinates).toEqual(["44.98,-93.27", "44.98,-93.27", "41.6,-93.61", "41.6,-93.61", "44.98,-93.27", "39.74,-104.99"]);
 });
 
 test("location denial tunes the Atlanta forecast", async ({page}) => {
+  const lookups: string[] = [];
+  page.on("request", req => { if (req.url().startsWith("https://photon.komoot.io/")) lookups.push(req.url()); });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "geolocation", {value: {
       watchPosition(_: PositionCallback, fail: PositionErrorCallback) {
@@ -138,6 +163,7 @@ test("location denial tunes the Atlanta forecast", async ({page}) => {
   await expect(weather.getByText("Default location")).toBeVisible();
   await expect(weather.locator("footer")).toContainText("78°F");
   expect(coordinates).toEqual(["33.749,-84.388"]);
+  expect(lookups).toEqual([]);
 });
 
 test("an unanswered location prompt airs Atlanta until the device supplies a position", async ({page}) => {
@@ -163,7 +189,26 @@ test("an unanswered location prompt airs Atlanta until the device supplies a pos
   const request = page.waitForRequest(req => new URL(req.url()).searchParams.get("latitude") === "35.23");
   await page.evaluate(() => window.dispatchEvent(new Event("position-fix")));
   await request;
+  await expect(weather.getByRole("heading", {name: "Charlotte, North Carolina"})).toBeVisible();
   await expect(weather).toContainText("35.23°N · 80.84°W");
   await expect(weather.getByText("Default location")).toHaveCount(0);
   await expect(weather.locator("footer")).toContainText("78°F");
+});
+
+test("a failed city lookup leaves the local forecast on air and can recover independently", async ({page}) => {
+  let requests = 0;
+  await page.route(forecastURL, route => { requests++; return route.fulfill({json: report}); });
+  // This intercept takes precedence over the regular city response for the first lookup.
+  await page.route(cityURL, route => route.fulfill({status: 503, body: ""}), {times: 1});
+  await page.goto("./");
+  await page.getByRole("button", {name: "Television menu", exact: true}).click();
+  const failed = page.waitForResponse(response => response.url().startsWith("https://photon.komoot.io/") && response.status() === 503);
+  await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption("weather");
+  await failed;
+  const weather = page.getByRole("region", {name: "Retro Weather"});
+  await expect(weather.getByRole("heading", {name: "44.98°N · 93.27°W"})).toBeVisible();
+  await expect(weather.locator("footer")).toContainText("78°F");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(weather.getByRole("heading", {name: "Minneapolis, Minnesota"})).toBeVisible();
+  expect(requests).toBe(1);
 });

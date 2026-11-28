@@ -131,39 +131,37 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .youtube-actions .screen-action:hover { background: #e1e9d3; color: #162019; }
 .youtube-terms { font-size: .75em; }
 .youtube-actions .screen-action:disabled { opacity: .55; }
-.youtube-glass[aria-hidden="true"] { visibility: hidden; }
+.screen-wrap { isolation: isolate; }
+.youtube-glass[aria-hidden="true"] { z-index: -1; pointer-events: none; }
 .youtube-view { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
-.youtube-snow { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.youtube-snow::before,.youtube-snow::after {
-  content: ""; position: absolute; inset: 0; background: #303430 url("./tuning-snow.png") repeat;
-  animation: tuner-snow .32s steps(1, end) infinite;
+.youtube-tracking-filter { position: absolute; pointer-events: none; }
+.youtube-view[data-reception] .youtube-player { filter: url("#youtube-tracking"); }
+.youtube-view[data-reception="tuning"] .youtube-player { opacity: .12; }
+.youtube-view[data-reception="receiving"] .youtube-player { animation: receive-picture var(--reception-time) linear var(--reception-delay) both; }
+.youtube-interference {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(#405b89, #61789c 65%, #a0b4ca 85%, #526e95);
+  animation: pick-up-interference .16s ease-out both;
 }
-.youtube-snow::after {
-  /* Let the picture emerge around the startup controls until the signal clears. */
-  mask-image: linear-gradient(to bottom, #000 14%, transparent 37% 63%, #000 86%),
-    radial-gradient(ellipse closest-side, #000 32%, transparent 65%);
-}
-.youtube-snow.receiving { animation: clear-snow var(--reception-time) linear forwards; }
-.youtube-snow.receiving::before {
-  animation: tuner-snow .32s steps(1, end) infinite, receive-picture var(--reception-time) ease-out forwards;
-}
-@keyframes tuner-snow {
-  25% { background-position: 51px 19px; }
-  50% { background-position: 17px 63px; }
-  75% { background-position: 89px 37px; }
+.youtube-view[data-reception="receiving"] .youtube-interference { animation: clear-interference var(--reception-time) linear var(--reception-delay) both; }
+@keyframes pick-up-interference {
+  from { opacity: .65; }
+  to { opacity: .98; }
 }
 @keyframes receive-picture {
-  0%, 12% { opacity: 1; }
-  45% { opacity: .33; }
-  100% { opacity: .12; }
+  0% { opacity: .12; }
+  42% { opacity: .58; }
+  100% { opacity: 1; }
 }
-@keyframes clear-snow {
-  0%, 86% { opacity: 1; }
+@keyframes clear-interference {
+  0% { opacity: .98; }
+  32% { opacity: .84; }
+  66% { opacity: .70; }
+  84% { opacity: .47; }
   100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .youtube-snow::before,.youtube-snow::after { animation: none; }
-  .youtube-snow.receiving::before { animation: receive-picture var(--reception-time) ease-out forwards; }
+  .youtube-view[data-reception] .youtube-player { filter: none; }
 }
 .youtube-player { position: absolute; inset: 0; z-index: 0; container-type: size; overflow: clip; --video-aspect: calc(16 / 9); }
 .youtube-player iframe { display: block; width: 100%; height: 100%; border: 0; }

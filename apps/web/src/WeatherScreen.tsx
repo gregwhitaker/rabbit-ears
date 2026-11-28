@@ -112,8 +112,8 @@ interface Props {
 }
 
 export function WeatherScreen({savedPlace, program, volume, muted, scanlines, showNumber, chooseCity}: Props) {
-  const {place, forecast, failed, retry} = useWeatherForecast(savedPlace);
-  const name = place?.name ?? "Your location";
+  const {place, cityName, forecast, failed, retry} = useWeatherForecast(savedPlace);
+  const name = cityName ?? place?.name ?? "Local Forecast";
   const current = forecast?.current;
   return <section className={"glass lit weather-screen" + (scanlines ? " scanlines" : "")} aria-label="Retro Weather">
     <header className="weather-mast">
@@ -123,9 +123,8 @@ export function WeatherScreen({savedPlace, program, volume, muted, scanlines, sh
     </header>
     <div className="weather-board">
       <div className="weather-place-line"><h2 title={name}>{name}</h2>
-        {!savedPlace && place && (place === atlanta ? <span>Default location</span>
-          : <span>{Math.abs(place.latitude).toFixed(2)}°{place.latitude < 0 ? "S" : "N"}
-            {" · "}{Math.abs(place.longitude).toFixed(2)}°{place.longitude < 0 ? "W" : "E"}</span>)}</div>
+        {!savedPlace && place === atlanta && <span>Default location</span>}
+        {cityName && <span>{place?.name}</span>}</div>
       {forecast ? (program.id === "weather/current" ? <CurrentConditions current={forecast.current}/>
         : program.id === "weather/hourly" ? <HourlyForecast hours={forecast.hours}/>
         : <ExtendedOutlook days={forecast.days}/>)
@@ -142,7 +141,8 @@ export function WeatherScreen({savedPlace, program, volume, muted, scanlines, sh
       <b>Local<br/>Forecast</b>
       <div><strong>{current ? conditions(current.weather_code, current.is_day === 1).label + " and " + reading(current.temperature_2m, "°F") : name}</strong>
         <small>{current && (failed ? "Last report " : "As of ") + current.time.slice(5, 10).replace("-", "/") + " " + localHour(current.time, true) + " · "}
-          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></small></div>
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
+          {cityName && <> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></>}</small></div>
     </footer>
     {showNumber && <div className="station-id weather-id" role="status"><strong>CH 00</strong><span>Retro Weather</span></div>}
     {!muted && volume > 0 && <WeatherMusic volume={volume}/>}

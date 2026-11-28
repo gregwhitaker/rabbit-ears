@@ -1,7 +1,8 @@
 import {useLayoutEffect, useRef, useState} from "react";
 import {activeSchedule, getOnAir} from "@rabbit-ears/schedule";
 import {FolderOpen, Play, Radio} from "lucide-react";
-import {stationNumber, type Media, type Station} from "./catalog";
+import type {Media, Station} from "./catalog";
+import {ChannelInfo} from "./ChannelInfo";
 import type {LocalMedia} from "./folder";
 
 interface Props {
@@ -148,8 +149,7 @@ export function LiveScreen({station, media, file, sourceStartMs, muted, volume, 
   return <div className={"glass" + (on ? " lit" : "") + (scanlines && on ? " scanlines" : "")} data-testid="screen">
     {enabled && <video ref={video} muted={muted} playsInline preload="auto"
       style={{visibility: status === "playing" ? "visible" : "hidden"}} poster={media.poster} aria-label={media.title} />}
-    {on && connected && showNumber && <div className="station-id" role="status"><strong>CH {stationNumber(station.number)}</strong>
-      <span>{station.name}</span><small>{media.decade ? "Commercial · " : ""}{media.title}</small></div>}
+    {on && connected && showNumber && <ChannelInfo station={station} program={media}/>}
     {on && !connected && <div className="signal-card"><FolderOpen/><strong>Reconnect your folder</strong>
       <button onClick={reconnect}>Choose folder</button></div>}
     {on && connected && status === "missing" && <div className="signal-card"><Radio/><strong>Signal unavailable</strong>

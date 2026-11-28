@@ -33,6 +33,23 @@ export async function findWeatherPlaces(query: string, signal: AbortSignal): Pro
   }));
 }
 
+export async function fetchDeviceCity(place: WeatherPlace, signal: AbortSignal): Promise<string | undefined> {
+  const params = new URLSearchParams({lat: String(place.latitude), lon: String(place.longitude), lang: "en", limit: "3"});
+  const response = await fetch("https://photon.komoot.io/reverse?" + params, {signal});
+  if (!response.ok) throw new Error("City lookup unavailable");
+  type Address = {city?: string; locality?: string; type?: string; name?: string; state?: string; country?: string};
+  const {features}: {features: {properties?: Address}[]} = await response.json();
+  for (const {properties: address} of features) {
+    if (!address) continue;
+    // A reverse result can be a street or building. Its address supplies the municipality.
+    const city = address.city?.trim() || (address.type === "city" && address.name?.trim()) ||
+      address.locality?.trim() || (address.type === "locality" && address.name?.trim());
+    if (!city) continue;
+    const region = address.state?.trim() || address.country?.trim();
+    return region && region !== city ? city + ", " + region : city;
+  }
+}
+
 type Reading = number | null;
 type Current = {
   time: string; temperature_2m: Reading; apparent_temperature: Reading; relative_humidity_2m: Reading;

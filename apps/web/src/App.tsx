@@ -31,8 +31,8 @@ export function App() {
   const previous = dial[(dialIndex + dial.length - 1) % dial.length];
   const next = dial[(dialIndex + 1) % dial.length];
   const youtubeStation = !guideOn && station.youtube ? station : undefined;
-  const youtubeNeighbor = catalog.stations.some(st => st.youtube && !st.youtube.unavailable &&
-    (st.id === previous.id || st.id === next.id));
+  const youtubeTuners = catalog.stations.filter(st => st.youtube && (st.id === channel.id ||
+    (!st.youtube.unavailable && (st.id === previous.id || st.id === next.id))));
   const [now, setNow] = useState(Date.now);
   const refresh = useCallback(() => setNow(Date.now()), []);
   const live = getOnAir(activeSchedule(station.timeline, now), now);
@@ -182,8 +182,9 @@ export function App() {
         {guideOn && (on ? <TvGuide catalog={catalog} files={source.files} now={now} refresh={refresh} tune={select}
           connected={source.connected} reconnect={() => void lib.reconnect()} muted={muted} volume={volume}
           scanlines={scanlines} active={!menuOpen && !lib.browsing}/> : <div className="glass" data-testid="screen"/>)}
-        {watching && (youtubeStation || youtubeNeighbor) && <YouTubeScreen station={youtubeStation} media={catalog.media}
-          muted={muted} volume={volume} scanlines={scanlines} pictureSize={youtubePicture}/>}
+        {watching && youtubeTuners.map(st => <YouTubeScreen key={st.id} station={st} selected={st.id === channel.id} media={catalog.media}
+          scheduledProgram={media} showNumber={showNumber}
+          muted={muted} volume={volume} scanlines={scanlines} pictureSize={youtubePicture}/>)}
         {weatherOn && (watching
           ? <WeatherScreen savedPlace={weatherPlace} program={media} muted={muted} volume={volume} scanlines={scanlines}
             showNumber={showNumber} chooseCity={() => setMenuOpen(true)}/>

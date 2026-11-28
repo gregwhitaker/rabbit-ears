@@ -3,8 +3,10 @@ import {expect, test, type Page} from "@playwright/test";
 const channel = "UC" + "c".repeat(22);
 const uploads = "UU" + channel.slice(2);
 const playlist = "PL_series";
+const matinee = "PL_matinee";
 const start = Date.UTC(2025, 5, 1, 20);
 const menu = (page: Page) => page.getByRole("button", {name: "Television menu", exact: true});
+const selectedPlayer = ".youtube-glass[aria-hidden='false'] .youtube-player iframe";
 const videoSizes: Record<string, [number, number]> = {workshop001: [1920, 1080], film001: [1440, 1080], film002: [720, 1280]};
 
 async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "film002"]) {
@@ -25,12 +27,12 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
     }
     const id = url.searchParams.get("list");
     lookups.push("oembed");
-    if (id !== playlist && id !== uploads) { await route.fulfill({status: 404}); return; }
-    await route.fulfill({json: {title: id === playlist ? "Film Night" : "Uploads from Workshop TV", author_name: "Workshop TV"}});
+    if (id !== playlist && id !== matinee && id !== uploads) { await route.fulfill({status: 404}); return; }
+    await route.fulfill({json: {title: id === matinee ? "Matinee" : id === playlist ? "Film Night" : "Uploads from Workshop TV", author_name: "Workshop TV"}});
   });
   await page.exposeFunction("testPlaylist", (id: string) => {
     lookups.push("playlist");
-    return id === playlist ? playlistVideos() : ["workshop001"];
+    return id === matinee ? ["matinee001"] : id === playlist ? playlistVideos() : ["workshop001"];
   });
   // Simulate the documented player events. The iframe exposes only what the TV
   // passed to the player, so the tests can inspect offsets, audio and teardown.
@@ -47,14 +49,15 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         }
         if (options.videoId) this.frame.dataset.poster = options.videoId;
         this.frame.dataset.autoplay = options.playerVars.autoplay;
-        this.ended = () => this.events.onStateChange({data: 0});
-        this.error = () => this.events.onError({data: 101});
-        this.blocked = () => this.events.onAutoplayBlocked();
-        this.playing = () => this.events.onStateChange({data: 1});
+        const selected = () => this.frame.closest(".youtube-glass").getAttribute("aria-hidden") === "false";
+        this.ended = () => {if (selected()) this.events.onStateChange({data: 0});};
+        this.error = () => {if (selected()) this.events.onError({data: 101});};
+        this.blocked = () => {if (selected()) this.events.onAutoplayBlocked();};
+        this.playEvent = () => {if (selected()) this.changeState(1);};
         window.addEventListener("finish-video", this.ended);
         window.addEventListener("fail-video", this.error);
         window.addEventListener("block-video", this.blocked);
-        window.addEventListener("play-video", this.playing);
+        window.addEventListener("play-video", this.playEvent);
         queueMicrotask(() => this.events.onReady({target: this}));
       }
       getPlaylist() { return this.ids; }
@@ -63,7 +66,12 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         if (id === "unavailable") this.events.onError({data: 150});
       }
       getVideoUrl() { return "https://www.youtube.com/watch?v=" + this.cued; }
-      getPlayerState() { return this.cued && this.cued !== "waiting" ? 5 : -1; }
+      getPlayerState() { return this.state ?? (this.cued && this.cued !== "waiting" ? 5 : -1); }
+      changeState(value) {
+        this.state = value;
+        this.frame.dataset.state = String(value);
+        this.events.onStateChange({data: value});
+      }
       getVideoData() { return {video_id: this.cued, title: this.cued, isLive: this.cued === "live"}; }
       getDuration() { return 600; }
       getIframe() { return this.frame; }
@@ -73,17 +81,18 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         window.removeEventListener("finish-video", this.ended);
         window.removeEventListener("fail-video", this.error);
         window.removeEventListener("block-video", this.blocked);
-        window.removeEventListener("play-video", this.playing);
+        window.removeEventListener("play-video", this.playEvent);
       }
       loadVideoById({videoId, startSeconds}) {
         if (this.ids) throw new Error("Discovery attempted playback");
         this.frame.dataset.video = videoId;
         this.frame.dataset.start = startSeconds;
+        this.frame.dataset.loads = String(Number(this.frame.dataset.loads ?? 0) + 1);
+        this.frame.dataset.mutedAtLoad = this.frame.dataset.muted;
         const [w,h] = (${JSON.stringify(videoSizes)})[videoId] || [1920,1080];
         this.frame.srcdoc = '<style>html,body,svg{margin:0;width:100%;height:100%;display:block;background:black}</style>' +
           '<svg viewBox="0 0 '+w+' '+h+'"><rect id="picture" width="'+w+'" height="'+h+'" fill="teal"/></svg>';
-        if (videoId === "buffering") this.events.onStateChange({data: 3});
-        else this.playing();
+        this.changeState(videoId === "buffering" ? 3 : 1);
       }
       setVolume(value) { this.frame.dataset.volume = value; }
       mute() { this.frame.dataset.muted = "true"; }
@@ -104,7 +113,7 @@ async function add(page: Page, link: string) {
 
 async function expectFilledPicture(page: Page, aspect: number, zoom = 1) {
   const tube = (await page.getByTestId("screen").boundingBox())!;
-  const picture = page.frameLocator(".youtube-player iframe").locator("#picture");
+  const picture = page.frameLocator(selectedPlayer).locator("#picture");
   await expect(async () => {
     const box = (await picture.boundingBox())!;
     expect(Math.abs(box.width - Math.max(tube.width, tube.height * aspect) * zoom)).toBeLessThan(1);
@@ -118,15 +127,22 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   const lookups = await youtubeFixture(page);
   await page.clock.install({time: start});
   await page.goto("./");
+  const info = page.getByTestId("screen").locator(".station-id");
+  await expect(info).toBeVisible();
+  const localInfo = (await info.boundingBox())!;
   await add(page, "@Workshop");
   const dial = page.locator(".channel-window");
-  const player = page.locator(".youtube-player iframe");
+  const player = page.locator(selectedPlayer);
   await expect(dial).toHaveText("05");
+  await expect(info.locator("strong")).toHaveText("CH 05");
+  await expect(info.locator("span")).toHaveText("Workshop TV");
+  await expect(info.locator("small")).toHaveText("workshop001");
+  expect(await info.boundingBox()).toMatchObject({x: localInfo.x, y: localInfo.y});
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await expect(player).toHaveAttribute("data-muted", "true");
   await page.getByRole("button", {name: "Unmute", exact: true}).click();
   await expect(player).toHaveAttribute("data-muted", "false");
-  await expect(page.locator("video, .station-id")).toHaveCount(0);
+  await expect(page.locator("video")).toHaveCount(0);
   await add(page, "https://www.youtube.com/channel/" + channel);
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await expect(dial).toHaveText("05");
@@ -144,15 +160,21 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await page.getByRole("button", {name: "Previous channel", exact: true}).click();
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await page.clock.fastForward(7000);
+  await expect(info).toHaveCount(0);
   await page.keyboard.type("06");
   await expect(player).toHaveAttribute("data-video", "film001");
-  expect(Number(await player.getAttribute("data-start"))).toBeGreaterThanOrEqual(first + 7);
+  await expect(info.locator("strong")).toHaveText("CH 06");
+  await expect(info.locator("span")).toHaveText("Film Night");
+  expect(Number(await player.getAttribute("data-start"))).toBe(first);
 
   const lastOffset = Number(await player.getAttribute("data-start"));
   await page.clock.fastForward(Math.ceil((600 - lastOffset + 8) * 1000));
   await expect(player).toHaveAttribute("data-video", "film001");
+  await page.keyboard.press("i");
+  await expect(info.locator("small")).toHaveText("film001");
   await page.evaluate(() => window.dispatchEvent(new Event("finish-video")));
   await expect(player).toHaveAttribute("data-video", "film002");
+  await expect(info.locator("small")).toHaveText("film002");
   await expectFilledPicture(page, 9 / 16);
   await page.evaluate(() => window.dispatchEvent(new Event("block-video")));
   await page.getByRole("button", {name: "Play live"}).click();
@@ -195,7 +217,7 @@ test("YouTube crops the picture to the rounded tube and remembers picture size a
   const lines = await scanlines();
   expect(lines).toContain("repeating-linear-gradient");
   await add(page, "@Workshop");
-  const player = page.locator(".youtube-player iframe");
+  const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "workshop001");
   expect(await glass.boundingBox()).toEqual(desktopTube);
   await expectFilledPicture(page, 16 / 9);
@@ -238,81 +260,119 @@ test("YouTube crops the picture to the rounded tube and remembers picture size a
   expect(await scanlines()).toBe(lines);
 });
 
-test("either neighbor can use one idle YouTube player, including across the end of the dial", async ({page}) => {
+test("both neighboring YouTube stations play silently and the dial reveals the same running player", async ({page}) => {
   await youtubeFixture(page);
   await page.route("https://api.open-meteo.com/**", route => route.abort());
+  await page.clock.install({time: start});
   await page.goto("./");
-  await add(page, "@Workshop");
-  const player = page.locator(".youtube-player iframe");
-  await expect(player).toHaveAttribute("data-video", "workshop001");
-  await add(page, "youtube.com/playlist?list=" + playlist);
-  await expect(player).toHaveAttribute("data-video", /film/);
+  const current = page.locator(selectedPlayer);
+  const standby = page.locator(".youtube-glass[aria-hidden='true'] iframe");
+  const all = page.locator(".youtube-player iframe");
   const dial = page.locator(".channel-window");
   const forward = page.getByRole("button", {name: "Next channel", exact: true});
   const back = page.getByRole("button", {name: "Previous channel", exact: true});
-  async function checkStandby() {
-    await expect(player).toHaveAttribute("data-muted", "true");
-    await expect(player).toHaveAttribute("data-autoplay", "0");
-    await expect(player).not.toHaveAttribute("data-video", /.+/);
-    await expect(player).not.toHaveAttribute("data-poster", /.+/);
-    await expect(player).toBeHidden();
-    await player.evaluate(el => {el.dataset.standby = "yes";});
+  async function checkStandby(id: string) {
+    const frame = standby.and(page.locator(`iframe[data-video="${id}"]`));
+    await expect(frame).toHaveAttribute("data-state", "1");
+    await expect(frame).toHaveAttribute("data-muted-at-load", "true");
+    await expect(frame).toHaveAttribute("data-muted", "true");
+    await frame.evaluate(el => {el.dataset.prepared = "yes";});
   }
-  await forward.click();
-  await expect(dial).toHaveText("00");
-  await checkStandby();
-  await back.click();
-  await expect(player).toHaveAttribute("data-standby", "yes");
-  await expect(player).toHaveAttribute("data-video", /film/);
-  await page.keyboard.type("04");
-  await expect(dial).toHaveText("04");
-  await checkStandby();
-  await forward.click();
-  await expect(player).toHaveAttribute("data-standby", "yes");
-  await expect(player).toHaveAttribute("data-video", "workshop001");
+  await add(page, "@Workshop");
+  await expect(current).toHaveAttribute("data-video", "workshop001");
+  await add(page, "youtube.com/playlist?list=" + playlist);
+  await expect(current).toHaveAttribute("data-video", "film001");
+  await add(page, "youtube.com/playlist?list=" + matinee);
+  await expect(current).toHaveAttribute("data-video", "matinee001");
+  await page.getByRole("button", {name: "Unmute", exact: true}).click();
   await page.keyboard.type("03");
   await expect(dial).toHaveText("03");
-  await expect(player).toHaveCount(0);
+  await expect(all).toHaveCount(0);
+
+  await forward.click();
+  await expect(dial).toHaveText("04");
+  await checkStandby("workshop001");
+  await expect(page.locator(".youtube-interference")).toHaveCount(0);
+  await page.clock.fastForward(2200);
+  await forward.click();
+  await expect(current).toHaveAttribute("data-prepared", "yes");
+  await expect(current).toHaveAttribute("data-loads", "1");
+  await expect(current).toHaveAttribute("data-muted", "false");
+  const overlay = page.locator(".youtube-interference");
+  await expect(overlay).toBeVisible();
+  expect(await overlay.evaluate(el => parseFloat(getComputedStyle(el).animationDelay))).toBeLessThan(-2);
+  await page.clock.fastForward(3000);
+  await expect(overlay).toHaveCount(0);
+
+  await forward.click();
+  await expect(dial).toHaveText("06");
+  await expect(standby).toHaveCount(2);
+  await checkStandby("workshop001");
+  await checkStandby("matinee001");
+  await page.clock.fastForward(5200);
+  await forward.click();
+  await expect(current).toHaveAttribute("data-video", "matinee001");
+  await expect(current).toHaveAttribute("data-prepared", "yes");
+  await expect(current).toHaveAttribute("data-loads", "1");
+  await expect(overlay).toHaveCount(0);
+  await expect(page.locator(".youtube-player iframe[data-muted='false']")).toHaveCount(1);
+
+  await page.keyboard.type("01");
+  await expect(dial).toHaveText("01");
+  await expect(all).toHaveCount(0);
+  await back.click();
+  await expect(dial).toHaveText("00");
+  await checkStandby("matinee001");
+  await page.clock.fastForward(5200);
+  await back.click();
+  await expect(current).toHaveAttribute("data-prepared", "yes");
+  await expect(current).toHaveAttribute("data-loads", "1");
+  await expect(overlay).toHaveCount(0);
+  await page.getByRole("button", {name: "POWER", exact: true}).click();
+  await expect(all).toHaveCount(0);
 });
 
-test("YouTube plays beneath the tuning snow before the clear picture comes through", async ({page}) => {
+test("blue tracking interference moves across the playing picture and fades as the signal clears", async ({page}) => {
   await youtubeFixture(page, () => ["buffering"]);
   await page.clock.install({time: start});
   await page.goto("./");
   await add(page, "youtube.com/playlist?list=" + playlist);
   const view = page.locator(".youtube-view");
   const player = view.locator("iframe");
-  const snow = view.locator(".youtube-snow");
+  const overlay = view.locator("canvas.youtube-interference");
   await expect(player).toHaveAttribute("data-video", "buffering");
   await expect(player).not.toHaveAttribute("data-poster", /.+/);
   await expect(view).toHaveAttribute("aria-busy", "true");
   await expect(player).toBeVisible();
-  expect(await snow.boundingBox()).toEqual(await view.boundingBox());
-  await expect(snow).toHaveCSS("pointer-events", "none");
+  expect(await overlay.boundingBox()).toEqual(await view.boundingBox());
+  await expect(overlay).toHaveCSS("pointer-events", "none");
   const layers = await view.evaluate(el => {
     const z = (selector: string) => Number(getComputedStyle(el.querySelector(selector)!).zIndex);
-    return [z(".youtube-player"), z(".youtube-snow"), z(".youtube-controls")];
+    return [z(".youtube-player"), z(".youtube-interference"), z(".youtube-controls")];
   });
   expect(layers[0]).toBeLessThan(layers[1]);
   expect(layers[1]).toBeLessThan(layers[2]);
-  const grain = () => snow.evaluate(el => {
-    const style = getComputedStyle(el, "::after");
-    return {texture: style.backgroundImage, motion: style.animationName};
-  });
-  expect(await grain()).toEqual({texture: expect.stringContaining("tuning-snow"), motion: "tuner-snow"});
+  const surface = view.locator(".youtube-player");
+  await expect(surface).toHaveCSS("filter", /youtube-tracking/);
+  const color = () => overlay.evaluate(el =>
+    Array.from((el as HTMLCanvasElement).getContext("2d")!.getImageData(100, 72, 1, 1).data));
+  const first = await color();
+  expect(first[2]).toBeGreaterThan(first[0]);
+  await expect.poll(color).not.toEqual(first);
   await page.emulateMedia({reducedMotion: "reduce"});
-  expect((await grain()).motion).toBe("none");
+  await expect(surface).toHaveCSS("filter", "none");
+  const still = await color();
   await player.evaluate(el => {el.dataset.original = "yes";});
   await page.clock.fastForward(11_000);
-  await expect(snow).toHaveClass(/tuning/);
+  expect(await color()).toEqual(still);
+  await expect(view).toHaveAttribute("data-reception", "tuning");
   await expect(page.getByRole("button", {name: "Play live"})).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("play-video")));
   await expect(view).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("button", {name: "Play live"})).toHaveCount(0);
-  await expect(snow).toHaveClass(/receiving/);
-  // At mid-fade the moving picture should show through, but a bright pause
-  // symbol in the center must still be completely covered by the grain.
-  await snow.evaluate(el => {
+  await expect(view).toHaveAttribute("data-reception", "receiving");
+  // The real picture should come through across the whole glass at mid-fade.
+  await view.evaluate(el => {
     for (const animation of el.getAnimations({subtree: true})) {
       animation.pause();
       animation.currentTime = 2500;
@@ -325,41 +385,43 @@ test("YouTube plays beneath the tuning snow before the clear picture comes throu
   const center = await sample(.5);
   const side = await sample(.2);
   await player.contentFrame().locator("#picture").evaluate(el => el.setAttribute("fill", "magenta"));
-  expect((await sample(.5)).equals(center)).toBe(true);
+  expect((await sample(.5)).equals(center)).toBe(false);
   expect((await sample(.2)).equals(side)).toBe(false);
   await page.clock.fastForward(2600);
-  await expect(snow).toBeVisible();
+  await expect(overlay).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("play-video")));
   await page.clock.fastForward(2500);
-  await expect(snow).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
+  await expect(surface).toHaveCSS("opacity", "1");
   await expect(player).toHaveAttribute("data-original", "yes");
 });
 
-test("clicking the picture or encountering blocked playback clears the tuning snow immediately", async ({page}) => {
+test("clicking the picture or encountering blocked playback clears the interference immediately", async ({page}) => {
   await youtubeFixture(page, () => ["buffering"]);
   await page.goto("./");
   await add(page, "youtube.com/playlist?list=" + playlist);
-  const player = page.locator(".youtube-player iframe");
-  const snow = page.locator(".youtube-snow");
+  const player = page.locator(selectedPlayer);
+  const overlay = page.locator(".youtube-interference");
   await expect(player).toHaveAttribute("data-video", "buffering");
-  await expect(snow).toBeVisible();
+  await expect(overlay).toBeVisible();
   await player.evaluate(el => {el.dataset.original = "yes";});
   await page.getByRole("button", {name: "Show YouTube controls"}).click();
-  await expect(snow).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
+  await expect(page.locator(".youtube-player")).toHaveCSS("filter", "none");
   await expect(page.getByRole("button", {name: "Hide YouTube controls"})).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("play-video")));
-  await expect(snow).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
   await expect(player).toHaveAttribute("data-original", "yes");
   const power = page.getByRole("button", {name: "POWER", exact: true});
   await power.click();
   await power.click();
   await expect(player).toHaveAttribute("data-video", "buffering");
-  await expect(snow).toBeVisible();
+  await expect(overlay).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("block-video")));
-  await expect(snow).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
   await page.getByRole("button", {name: "Play live"}).click();
   await expect(page.getByRole("button", {name: "Play live"})).toHaveCount(0);
-  await expect(snow).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
 });
 
 test.describe("YouTube player controls", () => {
@@ -368,7 +430,7 @@ test.describe("YouTube player controls", () => {
     await youtubeFixture(page);
     await page.goto("./");
     await add(page, "@Workshop");
-    const player = page.locator(".youtube-player iframe");
+    const player = page.locator(selectedPlayer);
     await expect(player).toHaveAttribute("data-video", "workshop001");
     const startOffset = await player.getAttribute("data-start");
     const body = player.contentFrame().locator("body");
@@ -405,7 +467,7 @@ test("an inaccessible playlist leaves the dial intact and a failed embed recover
   await expect(page.getByRole("alert")).toContainText("private or unavailable");
   await page.getByLabel("Channel or playlist").fill("https://www.youtube.com/playlist?list=" + playlist);
   await page.getByRole("button", {name: "Add to dial"}).click();
-  const player = page.locator(".youtube-player iframe");
+  const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "film001");
   await expect(page.locator(".channel-window")).toHaveText("05");
   const offset = Number(await player.getAttribute("data-start"));
@@ -440,7 +502,7 @@ test("a saved YouTube station keeps its number in a folder lineup and can tune w
   await expect(page.locator("video")).toHaveAttribute("aria-label", "Evening film");
   await menu(page).click();
   await page.getByRole("combobox", {name: "Channel", exact: true}).selectOption({label: "05 · Workshop TV"});
-  const player = page.locator(".youtube-player iframe");
+  const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await page.reload();
   await expect(page.locator(".channel-window")).toHaveText("05");
@@ -453,7 +515,7 @@ test("a daily playlist refresh picks up a new video at the next program boundary
   await page.clock.install({time: start});
   await page.goto("./");
   await add(page, "https://www.youtube.com/playlist?list=" + playlist);
-  const player = page.locator(".youtube-player iframe");
+  const player = page.locator(selectedPlayer);
   await expect(player).toHaveAttribute("data-video", "film001");
   videos = ["newFilm"];
   await page.clock.setSystemTime(start + 24 * 60 * 60_000 + 2000);
@@ -482,7 +544,7 @@ test("canceling a key-free import discards its partial lineup and releases the c
   await page.getByRole("button", {name: "Close menu"}).click();
   videos = ["unavailable", "live", "film001"];
   await add(page, "youtube.com/playlist?list=" + playlist);
-  await expect(page.locator(".youtube-player iframe")).toHaveAttribute("data-video", "film001");
+  await expect(page.locator(selectedPlayer)).toHaveAttribute("data-video", "film001");
   await expect(page.locator(".channel-window")).toHaveText("05");
   await expect(page.locator("iframe[data-lookup]")).toHaveCount(0);
 });

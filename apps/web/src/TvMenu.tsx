@@ -51,8 +51,10 @@ export function TvMenu({station, program, dial, catalog, now, scanlines, full, h
       <button className="menu-link" onClick={() => setCredits(false)}>Back to menu</button>
       <article><h2>Retro Weather</h2>
         <p>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.
-          Locations from <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>.
+          City search from <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>.
           {" "}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></p>
+        <p>Device location names from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+          {" via "}<a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">Photon</a>.</p>
         <p>Inspired by <a href="https://weather.com/retro/" target="_blank" rel="noreferrer">The Weather Channel’s RetroCast</a>.</p>
       </article>
       <article><h2>Weather soundtrack</h2>

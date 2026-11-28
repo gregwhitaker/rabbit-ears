@@ -1,8 +1,9 @@
 import {useEffect, useState} from "react";
-import {atlanta, fetchForecast, type Forecast, type WeatherPlace} from "./weather";
+import {atlanta, fetchDeviceCity, fetchForecast, type Forecast, type WeatherPlace} from "./weather";
 
 const refreshMs = 15 * 60_000;
 let lastReport: {place: string; fetchedAt: number; forecast: Forecast} | undefined;
+let lastCity: {key: string; name: string} | undefined;
 
 function useDeviceLocation(enabled: boolean) {
   const [place, setPlace] = useState<WeatherPlace | null>(null);
@@ -40,10 +41,12 @@ function useDeviceLocation(enabled: boolean) {
           clearTimeout(deadline);
           deadline = undefined;
           hasFix = true;
-          // Only send approximate coordinates to the forecast service.
+          // Both weather and city lookups use the same approximate position.
           const latitude = Math.round(coords.latitude * 100) / 100;
           const longitude = Math.round(coords.longitude * 100) / 100;
-          setPlace(old => old?.latitude === latitude && old.longitude === longitude ? old : {name: "Your location", latitude, longitude});
+          const name = Math.abs(latitude).toFixed(2) + "°" + (latitude < 0 ? "S" : "N") + " · " +
+            Math.abs(longitude).toFixed(2) + "°" + (longitude < 0 ? "W" : "E");
+          setPlace(old => old?.latitude === latitude && old.longitude === longitude ? old : {name, latitude, longitude});
         }, error => {
           if (generation !== current) return;
           if (!hasFix || error.code === 1) useAtlanta();
@@ -73,9 +76,54 @@ function useDeviceLocation(enabled: boolean) {
   return place;
 }
 
+function useDeviceCity(device: WeatherPlace | null) {
+  const key = device && device.latitude + "," + device.longitude;
+  const [city, setCity] = useState(lastCity);
+  useEffect(() => {
+    if (!device || !key) return;
+    if (lastCity?.key === key) { setCity(lastCity); return; }
+    const place = device;
+    const placeKey = key;
+    let request: AbortController | undefined;
+    let retry: ReturnType<typeof setTimeout>;
+    let active = true;
+    async function lookup() {
+      if (request || document.hidden || lastCity?.key === placeKey) return;
+      clearTimeout(retry);
+      const controller = new AbortController();
+      request = controller;
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const name = await fetchDeviceCity(place, controller.signal);
+        if (name && !controller.signal.aborted) {
+          lastCity = {key: placeKey, name};
+          setCity(lastCity);
+        }
+      } catch { /* The coordinates still identify the local forecast while the lookup is unavailable. */ }
+      finally {
+        clearTimeout(timeout);
+        request = undefined;
+        if (active && lastCity?.key !== placeKey) retry = setTimeout(lookup, refreshMs);
+      }
+    }
+    void lookup();
+    window.addEventListener("online", lookup);
+    document.addEventListener("visibilitychange", lookup);
+    return () => {
+      active = false;
+      request?.abort();
+      clearTimeout(retry);
+      window.removeEventListener("online", lookup);
+      document.removeEventListener("visibilitychange", lookup);
+    };
+  }, [device, key]);
+  return city?.key === key ? city.name : undefined;
+}
+
 export function useWeatherForecast(savedPlace: WeatherPlace | null) {
   const device = useDeviceLocation(!savedPlace);
   const place = savedPlace ?? device;
+  const cityName = useDeviceCity(savedPlace || device === atlanta ? null : device);
   const key = place && place.latitude + "," + place.longitude;
   const [report, setReport] = useState(lastReport);
   const [failure, setFailure] = useState<string | null>(null);
@@ -123,6 +171,6 @@ export function useWeatherForecast(savedPlace: WeatherPlace | null) {
       document.removeEventListener("visibilitychange", update);
     };
   }, [key, place, attempt]);
-  return {place, forecast: report?.place === key ? report.forecast : undefined, failed: key !== null && failure === key,
+  return {place, cityName, forecast: report?.place === key ? report.forecast : undefined, failed: key !== null && failure === key,
     retry: () => setAttempt(value => value + 1)};
 }

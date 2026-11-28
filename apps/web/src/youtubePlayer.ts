@@ -15,7 +15,7 @@ export interface Player {
 interface PlayerAPI {
   Player: new (element: HTMLElement, options: {
     width: string; height: string; videoId?: string;
-    playerVars: {origin: string; playsinline: number; listType?: "playlist"; list?: string; autoplay?: 0};
+    playerVars: {origin: string; playsinline: number; listType?: "playlist"; list?: string; autoplay?: 0; mute?: 1};
     events: {
       onReady(event: {target: Player}): void;
       onStateChange?(event: {data: number}): void;
