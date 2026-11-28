@@ -2,6 +2,8 @@
 
 A browser television for videos on your computer, YouTube channels, and playlists. Each station follows a wall-clock schedule. Tuning back, reloading, or switching the set off and on takes you to the current broadcast.
 
+[Watch the live demo](https://gregwhitaker.github.io/rabbit-ears/)
+
 ![Rabbit Ears’ woodgrain television tuned to channel 02, National Parks, showing the Grand Canyon.](docs/rabbit-ears-tv.jpg)
 
 ## Run locally
