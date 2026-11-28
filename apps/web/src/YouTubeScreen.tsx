@@ -79,7 +79,16 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
     let receptionTimer: ReturnType<typeof setTimeout> | undefined;
     let loadFrame = 0;
     let waitingForPicture = true;
+    let captionDefaultPending = false;
     let end = 0;
+    function applyCaptionDefault() {
+      const target = ready.current;
+      if (captionDefaultPending && target?.getOptions("captions")?.includes("track")) {
+        // YouTube can restore a saved track after loading a muted video.
+        captionDefaultPending = false;
+        target.setOption("captions", "track", {});
+      }
+    }
     function clearInterference() {
       clearTimeout(receptionTimer);
       waitingForPicture = false;
@@ -131,6 +140,7 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
         // Offer a way into a stalled player while keeping slow starts covered.
         receptionTimer = setTimeout(() => setBlocked(true), 10_000);
       }
+      captionDefaultPending = import.meta.env.MODE === "pages";
       target.loadVideoById({videoId: item.youtubeId, startSeconds: live.sourceTimeMs / 1000});
     }
     // Let the current program (and any YouTube ads) finish before loading the next slot.
@@ -170,9 +180,13 @@ function EmbeddedYouTubeScreen(props: Omit<Props, "scanlines">) {
               target.mute();
               loadFrame = requestAnimationFrame(loadCurrentProgram);
             },
+            onApiChange() {
+              if (active()) applyCaptionDefault();
+            },
             onStateChange({data}) {
               if (!active() || loadFrame) return;
               if (data === 1) {
+                applyCaptionDefault();
                 autoplayBlocked = false;
                 setBlocked(false);
                 if (waitingForPicture) {

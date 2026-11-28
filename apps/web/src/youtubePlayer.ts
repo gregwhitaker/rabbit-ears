@@ -2,6 +2,8 @@ export interface Player {
   cueVideoById(id: string): void;
   getPlaylist(): string[] | undefined;
   getPlayerState(): number;
+  getOptions(module: "captions"): string[] | undefined;
+  setOption(module: "captions", option: "track", value: Record<string, never>): void;
   getVideoUrl(): string;
   getDuration(): number;
   getVideoData?(): {video_id?: string; title?: string; isLive?: boolean; isUpcoming?: boolean};
@@ -19,6 +21,7 @@ interface PlayerAPI {
     events: {
       onReady(event: {target: Player}): void;
       onStateChange?(event: {data: number}): void;
+      onApiChange?(): void;
       onError(event: {data: number}): void;
       onAutoplayBlocked?(): void;
     };

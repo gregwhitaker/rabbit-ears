@@ -8,6 +8,7 @@ import {expiredLineups, reviseYouTubeStations, unavailableLineup, withYouTubeSta
 
 const apiKey: string | undefined = import.meta.env.VITE_YOUTUBE_API_KEY?.trim();
 const hourlyCheckMs = 60 * 60_000;
+const starterRetryMs = 30_000;
 
 export function useYouTubeStations(local: Catalog) {
   const [saved, setSaved] = useState<Catalog>();
@@ -20,6 +21,7 @@ export function useYouTubeStations(local: Catalog) {
     const {signal} = controller;
     let refreshing = false;
     const nextCheck = new Map<string, number>();
+    let retryTimer: ReturnType<typeof setTimeout>;
     let sessionDefaults: Catalog | undefined;
     async function editCache(edit: (current?: Catalog) => Catalog) {
       if (!sessionDefaults) return editLibraryCatalog(youtubeLibraryId, edit);
@@ -30,6 +32,7 @@ export function useYouTubeStations(local: Catalog) {
       if (refreshing || document.hidden) return;
       refreshing = true;
       const checkedAt = Date.now();
+      let retryStarters = false;
       try {
         let cache = (await readLibrary(youtubeLibraryId))?.catalog;
         if (cache) sessionDefaults = undefined;
@@ -59,7 +62,8 @@ export function useYouTubeStations(local: Catalog) {
         setSaved(cache);
         for (const station of cache?.stations ?? []) {
           const source = station.youtube;
-          if (!source || checkedAt < (nextCheck.get(station.id) ?? 0)) continue;
+          const next = nextCheck.get(station.id);
+          if (!source || (next !== undefined && checkedAt < next)) continue;
           const pagesDefault = pagesUploadLimit(station.id.slice("youtube/".length));
           if (!pagesDefault && checkedAt - source.refreshedAt < youtubeRefreshMs) continue;
           nextCheck.set(station.id, checkedAt + hourlyCheckMs);
@@ -76,10 +80,22 @@ export function useYouTubeStations(local: Catalog) {
               return reviseYouTubeStations(current, localRef.current, station.id, group);
             });
             if (!signal.aborted) setSaved(updated);
-          } catch { if (signal.aborted) return; } // Retry later using the saved lineup.
+          } catch {
+            if (signal.aborted) return;
+            if (source.starter && next === undefined) {
+              nextCheck.set(station.id, checkedAt + starterRetryMs);
+              retryStarters = true;
+            }
+          }
         }
       } catch { /* Storage may be unavailable during shutdown. */ }
-      finally { refreshing = false; }
+      finally {
+        refreshing = false;
+        if (retryStarters && !signal.aborted) {
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(refresh, starterRetryMs);
+        }
+      }
     }
     void refresh();
     const timer = setInterval(() => void refresh(), hourlyCheckMs);
@@ -87,6 +103,7 @@ export function useYouTubeStations(local: Catalog) {
     return () => {
       controller.abort();
       clearInterval(timer);
+      clearTimeout(retryTimer);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);

@@ -73,6 +73,10 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
       }
       getVideoUrl() { return "https://www.youtube.com/watch?v=" + this.cued; }
       getPlayerState() { return this.state ?? (this.cued && this.cued !== "waiting" ? 5 : -1); }
+      getOptions(module) { return module === "captions" && this.captionOptionsReady ? ["track"] : []; }
+      setOption(module, option, value) {
+        if (this.getOptions(module).includes(option)) this.frame.dataset.captions = value.languageCode ?? "off";
+      }
       changeState(value) {
         this.state = value;
         this.frame.dataset.state = String(value);
@@ -98,7 +102,13 @@ async function youtubeFixture(page: Page, playlistVideos = () => ["film001", "fi
         const [w,h] = (${JSON.stringify(videoSizes)})[videoId] || [1920,1080];
         this.frame.srcdoc = '<style>html,body,svg{margin:0;width:100%;height:100%;display:block;background:black}</style>' +
           '<svg viewBox="0 0 '+w+' '+h+'"><rect id="picture" width="'+w+'" height="'+h+'" fill="teal"/></svg>';
+        // Restore a saved track on every video. The first video's caption options arrive after playback starts.
+        this.frame.dataset.captions = "en";
         this.changeState(videoId === "buffering" ? 3 : 1);
+        if (!this.captionOptionsReady) {
+          this.captionOptionsReady = true;
+          this.events.onApiChange?.({target: this});
+        }
       }
       setVolume(value) { this.frame.dataset.volume = value; }
       mute() { this.frame.dataset.muted = "true"; }
@@ -146,6 +156,7 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   expect(await info.boundingBox()).toMatchObject({x: localInfo.x, y: localInfo.y});
   await expect(player).toHaveAttribute("data-video", "workshop001");
   await expect(player).toHaveAttribute("data-muted", "true");
+  await expect(player).toHaveAttribute("data-captions", "off");
   await page.getByRole("button", {name: "Unmute", exact: true}).click();
   await expect(player).toHaveAttribute("data-muted", "false");
   await expect(page.locator("video")).toHaveCount(0);
@@ -181,6 +192,7 @@ test("pasted channels and playlists share the dial, restore playback and keep Yo
   await page.evaluate(() => window.dispatchEvent(new Event("finish-video")));
   await expect(player).toHaveAttribute("data-video", "film002");
   await expect(info.locator("small")).toHaveText("film002");
+  await expect(player).toHaveAttribute("data-captions", "off");
   await expectFilledPicture(page, 9 / 16);
   await page.evaluate(() => window.dispatchEvent(new Event("block-video")));
   await page.getByRole("button", {name: "Play live"}).click();
@@ -298,6 +310,23 @@ test("a first visit plays the latest upload as soon as it arrives and checks aga
   await expect.poll(() => lookups).toBe(2);
 });
 
+test("a temporary failure on the first uploads check retries while the other station plays", async ({page}) => {
+  await youtubeFixture(page);
+  await page.clock.install({time: start});
+  let attempts = 0;
+  await page.route(url => url.pathname === "/oembed" && !!url.searchParams.get("url")?.endsWith(cleetusUploads),
+    route => ++attempts === 1 ? route.abort() : route.fallback());
+  await page.goto("./");
+  await page.getByRole("button", {name: "Previous channel", exact: true}).click();
+  const guide = page.getByRole("region", {name: "TV Guide"});
+  const current = (number: string) => guide.getByRole("button", {name: new RegExp("^Tune to channel " + number)}).locator(".guide-current strong");
+  await expect(current("06")).toHaveText("smarterLatest");
+  await expect(current("05")).toContainText("Abandoned Racetrack");
+  await page.clock.fastForward(31_000);
+  await expect(current("05")).toHaveText("cleetusLatest");
+  expect(attempts).toBe(2);
+});
+
 test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through the same running players", async ({page}) => {
   await youtubeFixture(page);
   await page.route("https://api.open-meteo.com/**", route => route.abort());
@@ -313,6 +342,7 @@ test("Cleetus McFarland, SmarterEveryDay and an imported neighbor tune through t
     const frame = standby.and(page.locator(`iframe[data-video="${id}"]`));
     await expect(frame).toHaveAttribute("data-state", "1");
     await expect(frame).toHaveAttribute("data-muted-at-load", "true");
+    await expect(frame).toHaveAttribute("data-captions", "off");
     await expect(frame).toHaveAttribute("data-muted", "true");
     await frame.evaluate(el => {el.dataset.prepared = "yes";});
   }
