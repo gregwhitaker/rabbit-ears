@@ -53,12 +53,15 @@ test("channel 01 follows the live schedule and tunes a listing at its actual bro
 });
 
 test("the listings crawl continuously through the wrap on a small screen and hold for selection", async ({page}) => {
+  // Keep the starter lineup in place while measuring one complete scroll cycle.
+  await page.route(isDefaultUploadsLookup, () => page.waitForEvent("close"));
   await page.setViewportSize({width: 390, height: 844});
   await page.clock.install({time: new Date("2025-06-01T20:00:00Z")});
   await page.clock.pauseAt(new Date("2025-06-01T20:00:01Z"));
   await page.goto("./");
   await page.getByRole("button", {name: "Previous channel", exact: true}).click();
   const guide = page.getByRole("region", {name: "TV Guide"});
+  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(6);
   await expect(guide.locator(".guide-network")).toHaveText("National Parks");
   await page.mouse.move(0, 0);
   await page.clock.runFor(100);
@@ -83,7 +86,6 @@ test("the listings crawl continuously through the wrap on a small screen and hol
   }
   expect(wrapped).toBe(true);
   expect(await band.boundingBox()).toEqual(bandAtStart);
-  await expect(guide.getByRole("button", {name: /^Tune to channel /})).toHaveCount(6);
   const space = guide.getByRole("button", {name: /^Tune to channel 03,/});
   await space.hover();
   const held = await position();
