@@ -85,10 +85,14 @@ test("the guide tunes the live forecast and cabinet audio follows the weather st
   const original = await page.evaluateHandle(() => document.querySelector("audio")!);
   await page.getByRole("slider", {name: "Volume"}).press("End");
   await expect(audio).toHaveJSProperty("volume", 1);
+  await page.setViewportSize({width: 280, height: 600});
   await page.clock.fastForward(21_000);
   await expect(weather.getByRole("heading", {name: "Hourly Forecast"})).toBeVisible();
   await expect(cityHeading).toBeVisible();
   await expect(weather.getByRole("rowheader")).toHaveText(["5 PM", "6 PM", "7 PM", "8 PM"]);
+  const lastHour = (await weather.getByRole("row").last().boundingBox())!;
+  const footer = (await weather.locator("footer").boundingBox())!;
+  expect(lastHour.y + lastHour.height).toBeLessThanOrEqual(footer.y);
   await page.clock.fastForward(16_000);
   await expect(weather.getByRole("heading", {name: "Extended Outlook"})).toBeVisible();
   await expect(cityHeading).toBeVisible();

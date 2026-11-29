@@ -245,7 +245,7 @@
   .menu-close kbd, .menu-tools kbd { display: none; }
   .menu-close { width: 2.2em; padding: 0; }
   .channel-art { width: 42%; opacity: .44; }
-  .channel-caption span {
+  .channel-caption > * {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -260,16 +260,26 @@
   .menu-credits article > * + * { display: block; margin-top: .4em; }
   .menu-credits .credit-sources { display: flex; }
 }
-@container tv-menu (min-width: 265px) and (max-width: 420px) {
+@container tv-menu (min-width: 360px) and (max-width: 520px) {
   .menu-group label.menu-field { grid-template-columns: 5.7em minmax(0, 1fr); align-items: center; }
   .menu-select select { padding-inline: .55em 1.8em; }
   .menu-select svg { right: .45em; width: 1em; }
 }
-@media (max-width: 520px) and (orientation: portrait) {
-  .screen-wrap:has(.screen-menu) { min-height: min(71svh, clamp(19rem, 90vw, 23rem)); }
+@container tv-menu (max-width: 320px) {
+  .channel-picker { gap: .45em; padding-inline: .55em; }
+  .channel-readout { padding-right: .5em; }
+  .channel-picker .channel-chevron { width: 1.5em; height: 1.5em; padding: .2em; }
 }
-@media (pointer: coarse) {
-  .menu-input, .menu-input-row .menu-button { font-size: max(1em, 16px); min-height: 2.55em; }
+@media (max-width: 480px), (max-width: 700px) and (orientation: portrait) {
+  .screen-wrap:has(.screen-menu) {
+    min-height: clamp(200px, calc(100svh - var(--room-top) - var(--room-bottom) - 15rem), 34rem);
+  }
+}
+@media (max-width: 900px), (max-height: 540px), (pointer: coarse) {
+  .screen-menu { font-size: max(1rem, 1.6cqi); }
+  .screen-menu :is(button, select, .menu-input, .scanline-switch, summary) { min-height: 44px; }
+  .menu-back, .menu-close { min-width: 44px; }
+  .menu-select select, .menu-input { font-size: max(1em, 16px); }
 }
 @media (forced-colors: active) {
   .channel-picker select { opacity: 1; }

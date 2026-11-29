@@ -119,3 +119,21 @@
 .weather-play { position: absolute; right: 6%; bottom: 4%; font-size: max(12px, 2cqw); }
 .weather-preview { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; background: linear-gradient(155deg, #54447a, #344e80 60%, #a67881); color: #ffea8e; font: italic 700 4.7cqw var(--display); text-shadow: inherit; }
 .weather-preview .weather-symbol { width: 34%; }
+
+@container picture (max-width: 460px) {
+  .glass.lit.weather-screen { grid-template-rows: 22% minmax(0, 1fr) minmax(18%, max-content); }
+  .weather-mast h1 { font-size: max(1rem, 5.5cqw); }
+  .weather-board h2 { font-size: max(.875rem, 4.6cqw); }
+  .weather-clock, .weather-place-line > span { font-size: max(.75rem, 3cqw); }
+  .weather-readings, .weather-hours, .weather-day h3 { font-size: max(.875rem, 3.7cqw); }
+  .weather-current { grid-template-columns: 40% 60%; }
+  .weather-readings { padding-left: 4%; }
+  .weather-readings div { padding-block: .15em; }
+  .weather-readings dd, .weather-hours th[scope="row"] { white-space: nowrap; }
+  .weather-hours th, .weather-hours td { padding: .04em .18em; }
+  .weather-hours td span { gap: .25em; }
+  .weather-day dl, .weather-lower strong { font-size: max(.8125rem, 3.8cqw); }
+  .weather-day dt { font-size: max(.625rem, .7em); }
+  .weather-day strong { max-width: 100%; hyphens: auto; overflow-wrap: anywhere; }
+  .weather-day strong, .weather-lower small { font-size: max(.75rem, 2.8cqw); }
+}

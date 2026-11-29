@@ -211,6 +211,39 @@ test("cabinet menu contains the controls and credits without adding surrounding 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test.describe("phone cabinet", () => {
+  test.use({viewport: {width: 320, height: 568}, hasTouch: true, isMobile: true});
+
+  test("the menu stays usable through rotation and the hardware fits in both orientations", async ({page}) => {
+    await page.goto("/");
+    await page.getByRole("button", {name: "Television menu", exact: true}).tap();
+    const dialog = page.getByRole("dialog", {name: "Television menu"});
+    const channel = dialog.getByRole("combobox", {name: "Channel", exact: true});
+    await channel.selectOption({label: "03 · Space Archive"});
+
+    for (const viewport of [{width: 320, height: 568}, {width: 568, height: 320}]) {
+      await page.setViewportSize(viewport);
+      await expect(dialog.getByRole("button", {name: "Close menu"})).toBeInViewport({ratio: 1});
+      const screen = (await dialog.boundingBox())!;
+      const panel = (await page.locator(".hardware").boundingBox())!;
+      if (viewport.width < viewport.height) expect(panel.y).toBeGreaterThanOrEqual(screen.y + screen.height);
+      else expect(panel.x).toBeGreaterThanOrEqual(screen.x + screen.width);
+
+      const controls = await page.locator(".hardware :is(button, input)").evaluateAll(elements =>
+        elements.map(el => el.getBoundingClientRect().toJSON()));
+      for (const control of controls) {
+        expect(control.width).toBeGreaterThanOrEqual(44);
+        expect(control.height).toBeGreaterThanOrEqual(44);
+        expect(control.right).toBeLessThanOrEqual(viewport.width);
+        expect(control.bottom).toBeLessThanOrEqual(viewport.height);
+      }
+      expect(await dialog.locator(".menu-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await dialog.getByRole("button", {name: "Watch channel 03"}).tap();
+    await expect(page.locator(".channel-window")).toHaveText("03");
+  });
+});
+
 test("canceling a folder choice preserves playback and foreign origins cannot open local directories", async ({page, request}) => {
   await page.goto("/");
   await page.getByRole("button", {name:"Open folder", exact:true}).click();

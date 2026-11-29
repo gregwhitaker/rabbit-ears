@@ -273,7 +273,7 @@ test("YouTube crops the picture to the rounded tube and remembers picture size a
   expect(bounds!.width).toBeGreaterThanOrEqual(200);
   expect(bounds!.height).toBeGreaterThanOrEqual(200);
   const panel = await page.locator(".hardware").boundingBox();
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(panel!.x);
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(panel!.y);
   await menu(page).click();
   await expect(page.getByRole("link", {name: "workshop001"})).toHaveAttribute("href", "https://www.youtube.com/watch?v=workshop001");
   const toggle = page.getByLabel("Scanlines");

@@ -191,35 +191,83 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .youtube-controls:focus-visible { outline-offset: -4px; }
 .youtube-controls:focus-visible span,.youtube-controls[aria-pressed="true"] span { opacity: 1; }
 .youtube-controls[aria-pressed="true"] { inset: 12% auto auto 50%; transform: translateX(-50%); cursor: pointer; }
-@container (max-width: 690px) {
-  .receiver { padding: 5px; gap: 5px; grid-template-columns: minmax(0,1fr) 15%; }
-  .tube { padding: 5px; }
-  .tube-rim { padding: 4px; }
-  .hardware { padding: 6px 5px; gap: 5px; }
-  .dial-ring { margin: 5px 0; }
-  .source-keys button { min-height: 21px; }
+@media (max-width: 900px), (max-height: 540px), (pointer: coarse) {
+  .television-room {
+    --room-top: max(4px, env(safe-area-inset-top));
+    --room-bottom: calc(12px + env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--room-top) max(4px, env(safe-area-inset-right)) var(--room-bottom) max(4px, env(safe-area-inset-left));
+  }
+  .cabinet {
+    --panel-width: clamp(8.5rem, 19vw, 11rem);
+    --key-gap: .4rem;
+    /* Fit the 4:3 tube to the available height, then allow room for the controls. */
+    width: min(100%, calc((100svh - var(--room-top) - var(--room-bottom) - 12px) * 4 / 3 + var(--panel-width)), 1500px);
+    padding: clamp(6px, 1.2vmin, 12px);
+    border-radius: 15px 15px 11px 11px;
+  }
+  .receiver { grid-template-columns: minmax(0, 1fr) var(--panel-width); gap: 5px; padding: 4px; border-radius: 9px; }
+  .tube { padding: 4px; }
+  .tube-rim { padding: 3px; }
+  .screen-wrap { container: picture / inline-size; }
+  .hardware {
+    display: grid;
+    grid-template: "tuner" auto "grille" minmax(0, 1fr) "keys" auto "volume" auto "power" auto / minmax(0, 1fr);
+    align-items: center;
+    gap: var(--key-gap);
+    padding: .5rem;
+  }
+  .dial-section {
+    grid-area: tuner;
+    display: grid;
+    grid-template: "label knob" auto "number knob" auto "steps steps" auto / minmax(0, 1fr) auto;
+    align-content: center;
+    justify-items: center;
+    column-gap: .4rem;
+  }
+  .dial-label, .voice label { font-size: .8125rem; letter-spacing: .08em; }
+  .source-keys button, .power-switch { font-size: .875rem; letter-spacing: .06em; }
+  .dial-label { grid-area: label; align-self: end; }
+  .channel-window { grid-area: number; align-self: start; min-width: 0; margin-top: 2px; font-size: clamp(1.3rem, 5cqw, 1.8rem); }
+  .dial-ring { grid-area: knob; width: clamp(48px, 14cqw, 64px); margin: 0; }
+  .rocker { grid-area: steps; width: 100%; max-width: none; margin-top: .35rem; }
+  .rocker button { min-height: 44px; }
+  .rocker svg, .source-keys svg, .voice button svg, .power-switch svg { width: 16px; height: 16px; }
+  .speaker { grid-area: grille; align-self: stretch; min-height: 0; margin: 0 2px; }
+  .source-keys { grid-area: keys; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--key-gap); }
+  .source-keys button { flex-direction: column; gap: 2px; min-height: 44px; }
+  .voice { grid-area: volume; min-width: 0; }
+  .voice > div { gap: 0; }
+  .voice button { flex: none; width: 44px; height: 44px; }
+  .voice input { flex: 1; min-width: 44px; height: 44px; margin: 0; }
+  .power-switch { grid-area: power; min-height: 44px; gap: .35rem; }
 }
-@container (max-width: 465px) {
-  .receiver { padding: 3px; gap: 3px; grid-template-columns: minmax(0,1fr) 16%; border-radius: 6px; }
-  .tube { padding: 3px; }
-  .tube-rim { padding: 2px; }
-  .hardware { padding: 4px 3px; gap: 3px; }
-  .dial-label,.voice label,.power-switch,.source-keys button { font-size: .59rem; letter-spacing: .04em; }
-  .channel-window { font-size: 1rem; margin-top: 2px; }
-  .dial-ring { margin: 3px 0; width: 68%; }
-  .rocker button { padding: 1px; }
-  .rocker svg { height: 12px; }
-  .speaker { min-height: 5px; }
-  .voice button { min-width: 15px; min-height: 15px; }
-  .voice button svg,.source-keys svg,.power-switch svg { width: 10px; height: 10px; }
-  .source-keys { gap: 2px; }
-  .source-keys button { min-height: 17px; padding: 1px; gap: 2px; }
-  .power-switch { padding: 3px 0; gap: 2px; }
+
+@media (max-height: 540px) and (min-width: 481px) and (orientation: landscape) {
+  .cabinet { --panel-width: clamp(10.5rem, 25vw, 12rem); }
+  .hardware {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "tuner tuner tuner" "grille grille grille" "volume volume volume" "keys keys power";
+  }
+  .dial-ring { width: clamp(48px, 15svh, 64px); }
+  .power-switch { position: relative; flex-direction: column; gap: 2px; padding: .2rem; }
+  .power-switch i { position: absolute; top: .45rem; right: .35rem; }
 }
-@media (max-width: 700px), (max-height: 540px) {
-  .cabinet { padding: clamp(6px,1.65vmin,12px); border-radius: 14px 14px 10px 10px; }
-}
-@media (max-width: 360px) {
-  .source-keys svg { display: none; }
-  .cabinet { width: 100vw; }
+
+@media (max-width: 480px), (max-width: 700px) and (orientation: portrait) {
+  .cabinet { width: 100%; }
+  .receiver { grid-template-columns: minmax(0, 1fr); }
+  .hardware {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "tuner tuner tuner grille grille grille"
+      "tuner tuner tuner volume volume volume"
+      "keys  keys  keys  keys   power  power";
+    padding: clamp(.5rem, 2.5cqw, .9rem);
+  }
+  .dial-section { width: 100%; max-width: 12rem; justify-self: center; }
+  .speaker { min-height: 20px; }
+  .source-keys button { flex-direction: row; gap: .35rem; }
 }

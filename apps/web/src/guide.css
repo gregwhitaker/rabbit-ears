@@ -135,7 +135,14 @@
 }
 .guide-current::before { left: .26em; transform: translateY(-50%) rotate(180deg); }
 .guide-next::after { right: .26em; transform: translateY(-50%); }
-@container (max-width: 400px) {
+@container picture (max-width: 460px) {
+  .glass.guide-screen {
+    --guide-columns: 21% 40% 39%;
+    grid-template-rows: 42% max(9%, 24px) minmax(0, 1fr);
+  }
+  .guide-promo, .guide-station, .guide-slot { font-size: max(.9375rem, 4cqw); }
+  .guide-band > * { font-size: max(.875rem, 3.7cqw); }
+  .guide-band .guide-clock, .guide-station > span, .guide-slot small { font-size: max(.75rem, 3cqw); }
   .guide-band > *, .guide-station, .guide-slot {
     box-shadow: inset 1px 1px 0 #cad0d9, inset -1px -1px 0 #11172a;
   }
